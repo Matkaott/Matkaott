@@ -1,0 +1,621 @@
+.pricing {
+  --sun: #ffca48;
+  --muted: #a5a2ad;
+  --bar: calc(84px + env(safe-area-inset-bottom));
+  color: #fff;
+  background: #100f11;
+  min-height: 100svh;
+  position: relative;
+  isolation: isolate;
+  padding: 0 5% calc(var(--bar) + 35px);
+  text-align: center;
+}
+.pricing:before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background:
+    linear-gradient(#09090dea, #110e10ce 65%, #08080ae8),
+    url(/hero.png) 68% center/cover;
+  z-index: -1;
+}
+.pricing button {
+  scroll-margin-block: 105px;
+}
+.planNav {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 16px 0;
+  max-width: 1190px;
+  margin: auto;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  pointer-events: none;
+}
+.planNav button,
+.steps {
+  pointer-events: auto;
+}
+.steps,
+.leave {
+  border-radius: 40px;
+  border: 1px solid #ffffff22;
+  background: #25252cbf;
+  backdrop-filter: blur(16px);
+  box-shadow: 0 4px 12px #0003;
+}
+.leave {
+  position: absolute;
+  left: 0;
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+}
+.steps {
+  display: flex;
+  padding: 3px;
+}
+.steps button {
+  justify-content: center;
+  color: #b7b5be;
+  padding: 9px 22px;
+  border-radius: 40px;
+  font-size: 14px;
+  font-weight: 800;
+}
+.steps button[aria-current],
+.steps button[aria-pressed="true"] {
+  color: #181410;
+  background: #ffcf66;
+}
+.offerIntro,
+.offer,
+.offerHead > span,
+.dock > div > div {
+  display: flex;
+  flex-direction: column;
+}
+.offerIntro {
+  align-items: center;
+  gap: 13px;
+  margin: 5px auto 28px;
+}
+.offerIntro .logo {
+  font-size: 36px;
+  letter-spacing: -2px;
+  color: white;
+  margin-bottom: 4px;
+}
+.offerIntro .logo svg,
+.offerIntro .logo sup {
+  color: var(--sun);
+}
+.offerIntro .logo svg {
+  width: 47px;
+  height: 45px;
+}
+.offerIntro .logo sup {
+  font-size: 14px;
+}
+.promo,
+.saving,
+.devices span,
+.planLinks button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 40px;
+  font-size: 12px;
+  border: 1px solid #ffc03866;
+  background: #ffb73610;
+  color: var(--sun);
+  font-weight: 850;
+}
+.promo {
+  text-transform: uppercase;
+  letter-spacing: 1.1px;
+  font-size: 11px;
+}
+.offerIntro h1 {
+  font-size: clamp(24px, 2.7vw, 41px);
+  line-height: 1.15;
+  letter-spacing: -0.045em;
+  font-weight: 900;
+}
+.offerIntro em {
+  color: var(--sun);
+  font-style: normal;
+}
+.offers,
+.bill {
+  border: 1px solid #bd912f99;
+  background: #1b1a1bbd;
+  border-radius: 28px;
+  padding: 34px 28px 22px;
+  max-width: 1190px;
+  margin: auto;
+  backdrop-filter: blur(18px);
+}
+.offerGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+}
+.offer {
+  position: relative;
+  align-items: stretch;
+  text-align: left;
+  gap: 0;
+  background: #090811;
+  border: 1px solid #ffffff24;
+  border-radius: 22px;
+  padding: 26px clamp(17px, 1.7vw, 28px);
+  box-shadow:
+    0 12px 0 -5px #ffa7121f,
+    0 14px 28px #f6b12018;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.offer:hover {
+  color: white;
+  border-color: #ffcc6188;
+}
+.offer[aria-pressed="true"] {
+  border-color: var(--sun);
+  box-shadow:
+    0 0 0 1px #ffcb5066,
+    0 11px 0 -5px #d29c2b,
+    0 19px 0 -10px #a9731c,
+    0 14px 42px #f5ba393b;
+}
+.hot {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translate(-50%, -53%);
+  white-space: nowrap;
+  padding: 9px 22px;
+  border-radius: 44px;
+  border: 1.5px solid #ffe49e;
+  background: linear-gradient(110deg, #f42412, #ff8859 36%, #ec3c00 86%);
+  font-size: 14px;
+  color: white;
+  font-weight: 900;
+  letter-spacing: 1.2px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  text-shadow: 0 1px 3px #ae2500;
+  box-shadow: 0 5px 22px #fe431a54;
+}
+.offerHead,
+.discount,
+.perks span,
+.devices,
+.trust,
+.trust span,
+.planLinks,
+.dock > div,
+.dock > div > div > span,
+.bill label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.offerHead {
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.offerHead strong {
+  font-size: clamp(16px, 1.42vw, 21px);
+  font-weight: 900;
+  letter-spacing: -0.035em;
+}
+.offer strong:before {
+  content: "";
+  display: inline-block;
+  border-radius: 100%;
+  background: var(--sun);
+  width: 0.5em;
+  height: 0.5em;
+  margin: 0 0.42em 0.1em 0;
+}
+.offerHead small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  margin-top: 5px;
+  font-weight: 550;
+  letter-spacing: 0;
+}
+.offerPrice {
+  color: var(--sun);
+  font-size: clamp(23px, 2vw, 30px);
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  text-align: right;
+  white-space: nowrap;
+}
+.discount {
+  margin: 14px 0 16px;
+}
+.discount s {
+  background: #ffffff0c;
+  padding: 3px 8px;
+  border-radius: 22px;
+  color: #cfccd5;
+  font-size: 17px;
+}
+.saving {
+  color: #5ce5b7;
+  background: #00b67b15;
+  border-color: #00bf854f;
+  font-size: 11px;
+}
+.perks {
+  display: grid;
+  gap: 11px;
+  border-top: 1px solid #ffffff19;
+  padding: 18px 0 26px;
+  font-size: 14px;
+  color: #dedbe4;
+  font-weight: 650;
+}
+.perks svg {
+  background: #c99622;
+  border-radius: 100%;
+  padding: 1.5px;
+  color: #100e15;
+}
+.offer[aria-pressed="true"] .perks svg {
+  background: #ffce62;
+}
+.deviceLabel {
+  text-transform: uppercase;
+  font-size: 10px;
+  color: #9895a2;
+  letter-spacing: 1.5px;
+  font-weight: 800;
+  margin-top: auto;
+}
+.devices {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.devices span {
+  color: #c4c1c9;
+  background: #ffffff0b;
+  border-color: #ffffff18;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 6px 9px;
+  gap: 4px;
+}
+.offer[aria-pressed="true"] .devices svg,
+.trust svg,
+.bill .offerHead button {
+  color: var(--sun);
+}
+.trust,
+.planLinks {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.trust {
+  color: #c7c1bd;
+  gap: 4vw;
+  margin: 32px 0 0;
+  font-size: 12px;
+  font-weight: 650;
+}
+.trust svg,
+.planLinks svg {
+  width: 15px;
+  height: 15px;
+}
+.fineprint {
+  font-size: 12px;
+  color: #b0acaf;
+  margin: 18px auto 10px;
+}
+.fineprint button {
+  display: inline;
+  color: #ffcd68;
+  font-weight: 600;
+}
+.planLinks button {
+  padding: 9px 16px;
+}
+.dock {
+  position: fixed;
+  z-index: 4;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: #08080af7;
+  backdrop-filter: blur(16px);
+  border-top: 1px solid #ffffff19;
+  padding: 13px 5% calc(13px + env(safe-area-inset-bottom));
+}
+.dock > div {
+  margin: auto;
+  max-width: 1132px;
+  justify-content: space-between;
+  text-align: left;
+}
+.dock strong {
+  font-weight: 900;
+  font-size: 17px;
+}
+.dock > div > div > span {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 700;
+  gap: 6px;
+}
+.dock b {
+  color: var(--sun);
+  font-size: 20px;
+}
+.dock .saving {
+  padding: 3px 7px;
+  font-size: 10px;
+}
+.dock .primary {
+  white-space: nowrap;
+  flex-shrink: 0;
+  background: linear-gradient(110deg, #ffd36d, #ffa300);
+  border-radius: 99px;
+  min-width: 220px;
+  padding: 16px 24px;
+}
+.bill {
+  max-width: 490px;
+  text-align: left;
+  background: #090811;
+  padding: 28px;
+}
+.bill .steps button {
+  flex: 1;
+}
+.bill label {
+  margin: 24px 0 12px;
+  font-weight: 650;
+  font-size: 14px;
+  cursor: pointer;
+}
+.bill label input {
+  flex: none;
+  margin: 0;
+}
+.bill small {
+  color: var(--muted);
+}
+@media (max-width: 1060px) and (min-width: 901px) {
+  .pricing {
+    padding-inline: 2%;
+  }
+  .offers {
+    padding-inline: 14px;
+  }
+  .offerGrid {
+    gap: 12px;
+  }
+  .devices span {
+    padding-inline: 6px;
+  }
+  .offer {
+    padding-inline: 14px;
+  }
+}
+@media (max-width: 900px) {
+  .pricing {
+    --bar: calc(80px + env(safe-area-inset-bottom));
+  }
+  .offerGrid {
+    grid-template-columns: 1fr;
+    gap: 44px;
+  }
+  .offers {
+    max-width: 510px;
+    padding: 32px 5.5% 20px;
+    padding-inline: min(5.5%, 28px);
+  }
+  .offer {
+    padding: 22px 18px 24px;
+    min-height: 280px;
+  }
+  .offer[aria-pressed="true"] {
+    margin-inline: -5px;
+  }
+  .offerIntro {
+    margin: 4px 0 26px;
+    gap: 10px;
+  }
+  .offerIntro h1 {
+    font-size: clamp(20px, 6.25vw, 30px);
+  }
+  .offerIntro .logo {
+    font-size: 33px;
+  }
+  .offerIntro .logo svg {
+    width: 39px;
+  }
+  .promo {
+    font-size: 10px;
+    padding: 5px 10px;
+  }
+  .planNav {
+    padding: 12px 0;
+  }
+  .steps button {
+    padding: 8px 17px;
+    font-size: 13px;
+  }
+  .offerHead strong {
+    font-size: clamp(15px, 4.3vw, 19px);
+  }
+  .offerHead small {
+    font-size: 11px;
+  }
+  .discount {
+    margin: 10px 0 13px;
+  }
+  .saving {
+    font-size: 10px;
+    padding: 5px 8px;
+  }
+  .perks {
+    font-size: 13px;
+    gap: 9px;
+    padding: 15px 0 23px;
+  }
+  .devices span {
+    font-size: 10px;
+    padding: 5px 7px;
+  }
+  .trust {
+    font-size: clamp(9px, 2.6vw, 12px);
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .trust span {
+    gap: 4px;
+  }
+  .trust svg {
+    width: 12px;
+  }
+  .dock .primary {
+    min-width: 0;
+    padding: 14px 6%;
+    font-size: 16px;
+    gap: 6px;
+  }
+  .dock strong {
+    font-size: 14px;
+  }
+  .dock > div > div > span {
+    font-size: 11px;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .dock b {
+    font-size: 17px;
+  }
+  .dock .saving {
+    font-size: 9px;
+    padding: 2px 5px;
+  }
+  .dock > div {
+    max-width: 510px;
+  }
+  .fineprint {
+    font-size: 11px;
+  }
+  .hot {
+    font-size: 13px;
+  }
+  .bill {
+    padding: 22px;
+  }
+}
+@media (max-width: 400px) {
+  .devices {
+    gap: 4px;
+  }
+  .devices span {
+    padding: 5px 6px;
+  }
+  .offer {
+    padding-inline: 14px;
+  }
+  .dock .primary {
+    padding: 14px 5%;
+    font-size: 14px;
+  }
+  .trust {
+    justify-content: center;
+    gap: 8px;
+  }
+  .trust span {
+    font-size: 9px;
+  }
+  .offerHead small {
+    font-size: 10.5px;
+  }
+}
+@media (max-width: 355px) {
+  .dock .saving {
+    display: none;
+  }
+  .offer {
+    padding-inline: 12px;
+  }
+  .devices span {
+    font-size: 9px;
+    padding: 5px;
+  }
+  .offers {
+    padding-inline: 12px;
+  }
+  .dock .primary {
+    font-size: 13px;
+  }
+  .trust {
+    flex-wrap: wrap;
+  }
+  .bill {
+    padding: 16px;
+  }
+}
+.offerHead strong,
+.dock strong,
+.bill p {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.offerHead > span:first-child,
+.dock > div > div {
+  min-width: 0;
+}
+.offerPrice {
+  flex-shrink: 0;
+}
+.offerHead + .perks {
+  margin-top: 16px;
+}
+@media (min-width: 901px) {
+  .offerGrid {
+    row-gap: 48px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  }
+  .offerGrid:has(> .offer:nth-child(4)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 540px) {
+  .dock strong {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dock .primary {
+    padding-inline: 14px;
+  }
+  .offerHead {
+    flex-wrap: wrap;
+  }
+  .offerHead > span:first-child {
+    flex: 1 1 115px;
+  }
+  .pricing {
+    padding-bottom: calc(var(--bar) + 75px);
+  }
+}

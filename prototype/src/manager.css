@@ -1,0 +1,190 @@
+.managerHead,
+.planRow,
+.rowActions,
+.sortButtons,
+.hotTag,
+.priceProof,
+.planDialog .badgeToggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.managerHead {
+  margin: 18px 0 24px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.managerHead span {
+  margin-right: auto;
+  color: var(--muted);
+}
+.managerHead a,
+.rowActions button,
+.managerHead .primary,
+.planDialog .primary {
+  padding: 11px 15px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  font-size: 14px;
+}
+.planRows,
+.archived {
+  border-radius: 15px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.planRow {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 2fr) minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: 20px 22px;
+  overflow-wrap: anywhere;
+}
+.planRow + .planRow {
+  border-top: 1px solid var(--line);
+}
+.planRow b {
+  font-size: 17px;
+}
+.planRow small,
+.planDialog small {
+  display: block;
+  color: var(--muted);
+  margin-top: 5px;
+  line-height: 1.5;
+}
+.sortButtons {
+  flex-direction: column;
+  gap: 1px;
+}
+.sortButtons button {
+  padding: 7px;
+}
+.rowActions svg,
+.sortButtons svg {
+  width: 16px;
+  height: 16px;
+}
+.hotTag {
+  display: inline-flex;
+  background: #ffefd2;
+  color: #9b4303;
+  font-size: 11px;
+  font-weight: 850;
+  gap: 3px;
+  padding: 4px 8px;
+  border-radius: 20px;
+  margin-left: 8px;
+}
+.manager [role="status"] {
+  color: var(--muted);
+  margin: 16px 0;
+}
+.archived {
+  margin: 10px 0;
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+.planDialog {
+  width: min(480px, 94vw);
+  max-height: 92dvh;
+  padding: 0;
+  border-radius: 18px;
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid var(--line);
+  box-shadow: 0 18px 90px #0003;
+}
+.planDialog::backdrop {
+  background: #0e0b0a99;
+  backdrop-filter: blur(4px);
+}
+.planDialog form {
+  display: grid;
+  gap: 16px;
+  padding: 26px;
+}
+.planDialog label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 720;
+}
+.planDialog input:not([type="checkbox"]),
+.planDialog select {
+  width: 100%;
+  border: 1px solid var(--line);
+  padding: 11px;
+  border-radius: 8px;
+  font-size: 16px;
+  background: var(--surface);
+  color: inherit;
+  font-weight: 550;
+}
+.planFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.priceProof {
+  padding: 16px;
+  background: #181410;
+  color: white;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+  border-radius: 12px;
+  font-size: 14px;
+}
+.priceProof strong {
+  color: #ffc052;
+  flex-shrink: 0;
+}
+.planDialog [role="alert"] {
+  color: #c84b32;
+}
+.planDialog .badgeToggle {
+  cursor: pointer;
+}
+@media (max-width: 980px) {
+  .planRow {
+    grid-template-columns: 30px minmax(0, 1fr) auto;
+    padding: 14px;
+    gap: 10px;
+  }
+  .sortButtons {
+    grid-row: span 2;
+  }
+  .rowActions {
+    grid-column: 2/4;
+  }
+  .managerHead {
+    gap: 8px;
+  }
+  .managerHead span {
+    width: 100%;
+  }
+  .managerHead a,
+  .managerHead .primary,
+  .rowActions button {
+    padding: 10px;
+    font-size: 13px;
+  }
+  .planDialog form {
+    padding: 17px;
+    gap: 13px;
+  }
+  .hotTag {
+    display: flex;
+    margin: 5px 0;
+    width: fit-content;
+  }
+  .priceProof {
+    flex-wrap: wrap;
+  }
+  .planRow b {
+    font-size: 15px;
+  }
+  .planRow small {
+    font-size: 11px;
+  }
+}

@@ -1,0 +1,40 @@
+# Dependencies and package manager caches
+node_modules/
+.pnpm-store/
+.npm/
+
+# Build, development and test output
+dist/
+build/
+.next/
+out/
+.turbo/
+.vite/
+.expo/
+.wrangler/
+.vercel/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+*.log
+/prototype/NUL.css
+
+# Local credentials and configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+
+# Local editor and operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+*.swp
