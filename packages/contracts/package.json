@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "exports": "./dist/index.js",
-  "scripts": { "build": "tsc", "typecheck": "tsc --noEmit" },
+  "scripts": { "build": "tsc", "test": "node --test startup.test.mjs", "typecheck": "tsc --noEmit" },
   "devDependencies": { "@matka/typescript-config": "workspace:*" }
 }
