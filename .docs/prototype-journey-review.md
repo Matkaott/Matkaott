@@ -12,6 +12,12 @@
 
 ## Participant session
 
+The table above records the original review. In the updated prototype, test payment recovery from Billing by selecting **Pending** and submitting Demo pay. Refresh or sign out and verify the same fictional number again. Choose **Mark failed**, then **Retry payment**, select **Success**, and confirm the declaration. Check the plan and total on the receipt before continuing to Home. In a separate run, choose **Confirm payment** on a pending attempt. The browser checks also exercised changing the plan price in Studio while payment was pending and resolving the attempt from a second tab.
+
+At the verification-code step, select **Third device (test limit)**. Try cancelling, then repeat and select the streaming device. After confirmation, check the retained device and the new iPad in Account.
+
+In Studio, open **Content library → Ek Pal**, choose a local video or **Use demo asset**, then start the upload. **Simulate interrupted upload** lets an editor test retry. Once processing finishes, schedule a future release or choose **Schedule in 10 seconds**. Search for Ek Pal in another viewer tab before and after the deadline. Choose **Restore previous** in Studio to return to the earlier publication state. The title Details and stream-transfer dialogs now expose their headings as accessible names.
+
 Ask a viewer to buy a plan, resume after an uncertain payment, then watch on a different device while another stream is active. Ask an editor to change the homepage order, check what viewers see, and restore the previous order. Let participants choose their next action before offering help.
 
 For each attempt record the participant's role, device or assistive technology, last step reached, whether they completed it unaided, wrong turns and any feedback they expected. Mark unavailable prototype steps separately. Participant results and artwork or copy approval are outstanding.

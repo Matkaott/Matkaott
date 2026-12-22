@@ -1,0 +1,193 @@
+.device-admission {
+  width: min(365px, 100%);
+  margin: 0 auto;
+  color: #fff;
+  text-align: left;
+}
+
+.device-admission-kicker {
+  color: var(--gold);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.8px;
+}
+
+.device-admission h2 {
+  margin: 7px 0 7px;
+  font-size: 24px;
+  letter-spacing: -0.8px;
+}
+
+.device-admission-intro {
+  margin: 0;
+  color: #b8b1aa;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.device-admission-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 17px;
+}
+
+.device-admission-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 33px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 59px;
+  padding: 9px 10px;
+  border: 1px solid #ffffff1e;
+  border-radius: 11px;
+  background: #ffffff09;
+  cursor: default;
+}
+
+.device-admission-card:has(input) {
+  cursor: pointer;
+}
+
+.device-admission-card.is-selected {
+  border-color: #ffc05299;
+  background: #ffc05212;
+}
+
+.device-admission-card input {
+  position: absolute;
+  right: 12px;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--gold);
+}
+
+.device-admission-card:focus-within {
+  outline: 2px solid var(--gold);
+}
+
+.device-admission-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: #ffc05214;
+  color: var(--gold);
+}
+
+.device-admission-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.device-admission-copy {
+  min-width: 0;
+}
+
+.device-admission-copy strong,
+.device-admission-copy small {
+  display: block;
+}
+
+.device-admission-copy strong {
+  overflow: hidden;
+  color: #f6f2ed;
+  font-size: 12px;
+  font-weight: 750;
+  text-overflow: ellipsis;
+}
+
+.device-admission-copy small {
+  margin-top: 3px;
+  color: #a79f97;
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.device-current {
+  color: #a79f97;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.device-streaming {
+  display: inline-block;
+  margin-top: 4px;
+  color: #ffca69;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 750;
+}
+
+.device-admission-warning,
+.device-admission-error {
+  margin: 11px 0 0;
+  padding: 9px 10px;
+  border-radius: 9px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.device-admission-warning {
+  border: 1px solid #ffc05255;
+  background: #ffc0520c;
+  color: #f8d48c;
+}
+
+.device-admission-error {
+  border: 1px solid #ff9e8c55;
+  background: #ff9e8c0c;
+  color: #ffc0b5;
+}
+
+.device-admission-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 17px;
+}
+
+.device-admission-cancel,
+.device-admission-confirm {
+  min-height: 35px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.device-admission-cancel {
+  border: 1px solid #ffffff1e;
+  color: #d0c8bf;
+}
+
+.device-admission-confirm {
+  background: var(--gold);
+  color: #211303;
+}
+
+.device-admission-confirm:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+@media (max-width: 480px) {
+  .device-admission h2 {
+    font-size: 22px;
+  }
+
+  .device-admission-card {
+    grid-template-columns: 29px minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .device-admission-card:focus-within {
+    outline: 2px solid var(--gold);
+  }
+
+  .device-admission-icon {
+    width: 29px;
+    height: 29px;
+  }
+}

@@ -1,5 +1,7 @@
 import PlanManager from "./PlanManager";
 import React, { useState } from "react";
+import PublicationPanel from "./PublicationPanel";
+import { usePublication } from "./publication.js";
 import {
   Sun,
   Moon,
@@ -22,7 +24,6 @@ export function Admin({ titles, kinds, logo, Poster, Dialog, initialTab }) {
     [q, Q] = useState(""),
     [edit, E] = useState(null),
     [msg, M] = useState(""),
-    [status, S] = useState(JSON.parse(localStorage.statuses || "{}")),
     [draft, R] = useState(
       JSON.parse(localStorage["matka-sections"] || "null") || [
         "New releases",
@@ -31,6 +32,7 @@ export function Admin({ titles, kinds, logo, Poster, Dialog, initialTab }) {
       ],
     ),
     [preview, P] = useState(false);
+  const publication = usePublication(titles.length);
   React.useEffect(() => {
     if (initialTab === 3) T(3);
   }, [initialTab]);
@@ -38,12 +40,7 @@ export function Admin({ titles, kinds, logo, Poster, Dialog, initialTab }) {
     icons = [Library, PanelsTopLeft, Users, IndianRupee];
   const rows =
     tab === 0
-      ? titles.map((t, i) => [
-          t,
-          kinds[i % 3],
-          status[i] ||
-            (i === 9 ? "Scheduled" : i === 10 ? "Draft" : "Published"),
-        ])
+      ? titles.map((t, i) => [t, kinds[i % 3], publication.getStatus(i)])
       : tab === 2
         ? [
             ["MK-1042", "Quarterly", "Active"],
@@ -228,41 +225,28 @@ export function Admin({ titles, kinds, logo, Poster, Dialog, initialTab }) {
         </div>
       </article>
       {edit !== null && (
-        <Dialog close={() => E(null)}>
-          <h2>{rows[edit][0]}</h2>
-          <p>{rows[edit].slice(1).join(" · ")}</p>
+        <Dialog
+          close={() => E(null)}
+          labelledBy={!tab ? "publication-title" : undefined}
+        >
           {!tab ? (
-            <>
-              <div className="detail">
-                <Poster n={edit} />
-              </div>
-              <p>Draft and review states are simulated in this library.</p>
-              <button
-                className="primary"
-                onClick={() => {
-                  let v = {
-                    ...status,
-                    [edit]:
-                      rows[edit][2] === "Published" ? "Draft" : "Published",
-                  };
-                  S(v);
-                  localStorage.statuses = JSON.stringify(v);
-                  E(null);
-                  M("Library preview updated");
-                }}
-              >
-                {rows[edit][2] === "Published"
-                  ? "Return to draft"
-                  : "Publish title"}{" "}
-                <ArrowRight />
-              </button>
-            </>
+            <PublicationPanel
+              title={rows[edit][0]}
+              index={edit}
+              Poster={Poster}
+              publication={publication}
+              close={() => E(null)}
+            />
           ) : (
-            <p>
-              {tab === 2
-                ? "India · 2 signed-in devices · 1 stream allowed"
-                : "Prepaid and auto-renew · Includes all titles"}
-            </p>
+            <>
+              <h2>{rows[edit][0]}</h2>
+              <p>{rows[edit].slice(1).join(" · ")}</p>
+              <p>
+                {tab === 2
+                  ? "India · 2 signed-in devices · 1 stream allowed"
+                  : "Prepaid and auto-renew · Includes all titles"}
+              </p>
+            </>
           )}
         </Dialog>
       )}

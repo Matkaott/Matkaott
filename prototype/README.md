@@ -10,6 +10,6 @@ Run `npm ci` and `npm run dev -- --host 127.0.0.1 --port 5187` in this folder to
 - [Subscriber home](http://127.0.0.1:5187/#home) includes search, filters, My List, title details and a still-image player with simulated controls.
 - [Admin](http://127.0.0.1:5187/#admin) includes theme switching, sample records, publication states and a three-section homepage editor. Reorder sections, publish, then use View site. Restore previous loads the earlier order into the draft.
 
-The theme, title statuses and published section order use browser storage. Other state is temporary. All routes are directly accessible for design review. No backend, genuine authentication, age verification, charges, live video, AI ranking or external publishing is connected. Artwork and catalogue data are illustrative.
+Demo payment attempts, device lists, publication schedules and homepage order persist in this browser. The [journey review](../.docs/prototype-journey-review.md) includes recovery and rollback walkthroughs. No backend, genuine authentication, age verification, charges, live video, AI ranking or external publishing is connected. Artwork and catalogue data are illustrative.
 
 [Approved plan](../.docs/README.md)

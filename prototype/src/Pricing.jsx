@@ -2,8 +2,10 @@ import { discount, duration, planTitle } from "./plans";
 import React from "react";
 import {
   ArrowRight,
+  CircleAlert,
   Check,
   CircleHelp,
+  CircleCheck,
   Clock3,
   Flame,
   LogOut,
@@ -28,6 +30,11 @@ const devices = [
   [Monitor, "Desktop"],
 ];
 const savings = (offer) => discount(offer) + "%";
+function endDate(start, days) {
+  const date = new Date(start);
+  date.setDate(date.getDate() + days);
+  return date.toLocaleDateString("en-IN", { dateStyle: "medium" });
+}
 
 function Offer({ offer, chosen, onSelect, featured }) {
   const { name, price, days, original } = offer;
@@ -91,9 +98,127 @@ export default function Pricing({
   modal,
   trailer,
   exit,
+  outcome = "confirmed",
+  setOutcome,
+  paymentStatus,
+  payment,
+  retry,
+  resolvePending,
+  pay,
 }) {
   const offer = plan,
     { name, price, days, original } = offer;
+  const retrying = billing && payment?.status === "failed";
+  if (paymentStatus) {
+    const pending = paymentStatus === "pending";
+    const confirmed = paymentStatus === "confirmed";
+    const frozen = payment?.offer || offer;
+    return (
+      <main className="pricing paymentStatus">
+        <div className="planNav">
+          <button aria-label="Sign out" className="leave" onClick={exit}>
+            <LogOut size={19} />
+          </button>
+        </div>
+        <div className="offerIntro">
+          {logo}
+          <span
+            className={
+              pending
+                ? "statusMark pending"
+                : confirmed
+                  ? "statusMark confirmed"
+                  : "statusMark failed"
+            }
+          >
+            {pending ? (
+              <Clock3 />
+            ) : confirmed ? (
+              <CircleCheck />
+            ) : (
+              <CircleAlert />
+            )}
+          </span>
+          <h1>
+            {pending ? (
+              <>
+                Payment <em>pending</em>
+              </>
+            ) : confirmed ? (
+              <>
+                Payment <em>confirmed</em>
+              </>
+            ) : (
+              <>
+                Payment <em>failed</em>
+              </>
+            )}
+          </h1>
+          <p className="statusLead">
+            {pending
+              ? "Your payment is awaiting confirmation. Return here after refreshing or signing in again."
+              : confirmed
+                ? "Your receipt is ready. Continue to Home when you are ready to start watching."
+                : "No charge was completed. Check the result and retry this same offer."}
+          </p>
+        </div>
+        <section className="bill statusCard" aria-live="polite">
+          <div className="offerHead">
+            <strong>{planTitle(frozen.name)}</strong>
+            <span className="offerPrice">₹{frozen.price}</span>
+          </div>
+          <p>
+            {duration(frozen.days)} · {payment.auto ? "Auto-renew" : "Prepaid"}
+          </p>
+          {confirmed && (
+            <p>
+              Paid on {new Date(payment.updatedAt).toLocaleDateString("en-IN")}.{" "}
+              {payment.auto ? "Next renewal" : "Access ends"} on{" "}
+              {endDate(payment.updatedAt, frozen.days)}.
+            </p>
+          )}
+          <p className="statusNote">
+            {pending
+              ? "Simulate the payment provider’s response below. Both options update this attempt."
+              : confirmed
+                ? "Receipt · Demo payment confirmed. No real payment was taken."
+                : `Attempt ${payment?.attempt || 1} did not complete. The offer and total stay unchanged when you retry.`}
+          </p>
+          <div className="statusActions">
+            {pending && (
+              <>
+                <button
+                  className="primary"
+                  onClick={() => resolvePending?.("confirmed")}
+                >
+                  Confirm payment
+                </button>
+                <button
+                  className="secondary"
+                  onClick={() => resolvePending?.("failed")}
+                >
+                  Mark failed
+                </button>
+              </>
+            )}
+            {!pending && !confirmed && (
+              <button className="primary" onClick={retry}>
+                Retry payment <ArrowRight size={19} />
+              </button>
+            )}
+            {confirmed && (
+              <button className="primary" onClick={() => go("home")}>
+                Continue to Home <ArrowRight size={19} />
+              </button>
+            )}
+          </div>
+        </section>
+        <div className="fineprint">
+          Demo checkout · No real payment will be taken.
+        </div>
+      </main>
+    );
+  }
   return (
     <main className="pricing">
       <div className="planNav">
@@ -104,6 +229,7 @@ export default function Pricing({
           {["Plans", "Billing"].map((title, i) => (
             <button
               key={title}
+              disabled={retrying}
               aria-current={billing === !!i ? "step" : undefined}
               onClick={() => go(i ? "checkout" : "plans")}
             >
@@ -140,14 +266,22 @@ export default function Pricing({
         <section className="bill">
           <div className="offerHead">
             <strong>{planTitle(name)}</strong>
-            <button onClick={() => go("plans")}>Change</button>
+            {retrying ? (
+              <button onClick={() => go("payment/failed")}>
+                Back to status
+              </button>
+            ) : (
+              <button onClick={() => go("plans")}>Change</button>
+            )}
           </div>
           <p>{duration(days)} · All titles included</p>
           <div className="steps">
             {["Prepaid", "Auto-renew"].map((t, i) => (
               <button
                 key={t}
-                disabled={offer.mode !== "Both" && offer.mode !== t}
+                disabled={
+                  retrying || (offer.mode !== "Both" && offer.mode !== t)
+                }
                 aria-pressed={auto === !!i}
                 onClick={() => renew(!!i)}
               >
@@ -164,6 +298,28 @@ export default function Pricing({
                 " until cancelled."
               : "One payment. No automatic renewal."}
           </p>
+          <fieldset className="demoOutcome">
+            <legend>Simulated payment result</legend>
+            <div className="steps">
+              {[
+                ["confirmed", "Success"],
+                ["pending", "Pending"],
+                ["failed", "Failed"],
+              ].map(([value, label]) => (
+                <button
+                  type="button"
+                  key={value}
+                  aria-pressed={outcome === value}
+                  onClick={() => setOutcome?.(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <small>
+              Choose an outcome to exercise payment recovery in this preview.
+            </small>
+          </fieldset>
           <div className="offerHead">
             <b>Total today</b>
             <span className="offerPrice">₹{price}</span>
@@ -234,7 +390,7 @@ export default function Pricing({
           <button
             className="primary"
             disabled={billing && !adult}
-            onClick={() => go(billing ? "home" : "checkout")}
+            onClick={() => (billing ? pay?.(outcome) : go("checkout"))}
           >
             {billing ? "Demo pay" : "Continue"} <ArrowRight size={19} />
           </button>

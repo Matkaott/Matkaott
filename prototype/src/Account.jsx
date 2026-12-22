@@ -11,9 +11,16 @@ import {
   Tablet,
   Trash2,
 } from "lucide-react";
+import {
+  getDevices,
+  DEVICE_STORAGE_KEY,
+  getLegacyDevices,
+  removeDevice as removeStoredDevice,
+  saveLegacyDevices,
+} from "./devices";
 import "./account.css";
 
-const STORAGE_KEY = "matka-account";
+const ACCOUNT_STORAGE_PREFIX = "matka-account:";
 
 const starterDevices = [
   {
@@ -23,6 +30,9 @@ const starterDevices = [
     seen: "Active now",
     current: true,
     type: "laptop",
+    location: "Mumbai, India",
+    lastActivity: "Active now",
+    streaming: true,
   },
   {
     id: "phone",
@@ -31,6 +41,8 @@ const starterDevices = [
     seen: "Last active yesterday",
     current: false,
     type: "phone",
+    location: "Mumbai, India",
+    lastActivity: "Last active yesterday",
   },
 ];
 
@@ -56,7 +68,6 @@ export const starterHistory = [
 ];
 
 const defaultAccount = {
-  devices: starterDevices,
   history: starterHistory,
   showContinueWatching: true,
   personalization: true,
@@ -64,9 +75,17 @@ const defaultAccount = {
   historyMode: null,
 };
 
-function readAccount() {
+function accountStorageKey(accountId) {
+  return `${ACCOUNT_STORAGE_PREFIX}${accountId || "anonymous"}`;
+}
+
+export function preferencesStorageKey(accountId) {
+  return accountId ? accountStorageKey(accountId) : "matka-account";
+}
+
+function readAccount(accountId) {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    const saved = localStorage.getItem(preferencesStorageKey(accountId));
     return saved ? JSON.parse(saved) : {};
   } catch {
     return {};
@@ -96,6 +115,7 @@ function Switch({ checked, label, onChange }) {
 }
 
 export default function Account({
+  accountId = "",
   name = "Monthly",
   auto = false,
   onChangePlan,
@@ -104,21 +124,38 @@ export default function Account({
 }) {
   const [account, setAccount] = useState(() => ({
     ...defaultAccount,
-    ...readAccount(),
+    ...readAccount(accountId),
   }));
+  const [devices, setDevices] = useState(() => {
+    if (accountId) return getDevices(accountId);
+    const legacy = getLegacyDevices();
+    return legacy ?? starterDevices;
+  });
+  useEffect(() => {
+    if (!accountId) return;
+    function refresh(event) {
+      if (event.key === DEVICE_STORAGE_KEY) setDevices(getDevices(accountId));
+    }
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, [accountId]);
+  const currentDevice = device => accountId ? device.id === sessionStorage.getItem("matka:current-device") : device.current;
   const [pendingDevice, setPendingDevice] = useState(null);
   const [historyChoice, setHistoryChoice] = useState(null);
   const [notice, setNotice] = useState("");
   const planName = useMemo(() => account.plan || name, [account.plan, name]);
-  const deviceCount = account.devices.length;
+  const deviceCount = devices.length;
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(account));
+      localStorage.setItem(
+        accountId ? accountStorageKey(accountId) : "matka-account",
+        JSON.stringify(accountId ? account : { ...account, devices }),
+      );
     } catch {
       // The preview still works when storage is unavailable.
     }
-  }, [account]);
+  }, [account, accountId, devices]);
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -131,11 +168,12 @@ export default function Account({
   };
 
   const removeDevice = (id) => {
-    const device = account.devices.find((item) => item.id === id);
-    setAccount((current) => ({
-      ...current,
-      devices: current.devices.filter((item) => item.id !== id),
-    }));
+    const device = devices.find((item) => item.id === id);
+    setDevices(
+      accountId
+        ? removeStoredDevice(accountId, id)
+        : saveLegacyDevices(devices.filter((item) => item.id !== id)),
+    );
     setPendingDevice(null);
     setNotice(`${device?.label || "Device"} was removed from this account.`);
   };
@@ -221,7 +259,7 @@ export default function Account({
           Two devices can stay signed in. Only one can play at a time.
         </p>
         <div className="account-devices">
-          {account.devices.map((device) => (
+          {devices.map((device) => (
             <div className="account-device" key={device.id}>
               <span className="account-device-icon">
                 <DeviceIcon type={device.type} />
@@ -229,12 +267,12 @@ export default function Account({
               <div className="account-device-copy">
                 <strong>{device.label}</strong>
                 <small>
-                  {device.current
-                    ? device.detail
-                    : `${device.detail} · ${device.seen}`}
+                  {currentDevice(device)
+                    ? `${device.location} · ${device.streaming ? "Currently streaming" : "Active now"}`
+                    : `${device.location} · ${device.lastActivity}${device.streaming ? " · Currently streaming" : ""}`}
                 </small>
               </div>
-              {device.current ? (
+              {currentDevice(device) ? (
                 <span className="account-current">Current</span>
               ) : (
                 <button
@@ -277,7 +315,7 @@ export default function Account({
               )}
             </div>
           ))}
-          {!account.devices.length && (
+          {!devices.length && (
             <p className="account-empty">
               No devices are signed in. This preview does not contact a server.
             </p>
@@ -470,7 +508,7 @@ export default function Account({
         >
           <LogOut size={17} /> Sign out
         </button>
-        <span>Changes are saved on this device</span>
+        <span>Changes are saved for this demo account</span>
       </div>
 
       {notice && (

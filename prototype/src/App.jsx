@@ -1,7 +1,26 @@
-import Account, { starterHistory } from "./Account";
+import Account, { preferencesStorageKey, starterHistory } from "./Account";
+import DeviceAdmission from "./DeviceAdmission";
 import TitleDetails from "./TitleDetails";
 import { usePlans } from "./plans";
 import Pricing from "./Pricing";
+import {
+  beginPaymentByKey,
+  DEMO_SESSION_KEY,
+  DIRECT_DEMO_ACCOUNT_KEY,
+  deriveAccountKey,
+  getPaymentByKey,
+  normalizePhone,
+  PAYMENT_STATUS,
+  resolvePendingByKey,
+} from "./payment";
+import {
+  DEVICE_ADMISSION_MODE_KEY,
+  admitDevice,
+  getDevices,
+  DEVICE_STORAGE_KEY,
+  demoIncomingDevices,
+} from "./devices";
+import { usePublication } from "./publication";
 import React, { useState, useEffect } from "react";
 import {
   ArrowRight,
@@ -89,12 +108,13 @@ const info = {
   Terms:
     "This prototype is for design review. The titles and prices are illustrative. There are no real subscriptions or charges.",
 };
-function Dialog({ close, children }) {
+function Dialog({ close, children, labelledBy }) {
   return (
     <div className="overlay" onClick={close}>
       <section
         className="card"
         role="dialog"
+        aria-labelledby={labelledBy}
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
       >
@@ -169,14 +189,33 @@ function Player({ n, close, trailer, episode }) {
     </div>
   );
 }
+function viewerRoute() {
+  if (sessionStorage.getItem(DEVICE_ADMISSION_MODE_KEY))
+    return "device-admission";
+  const route = location.hash.slice(1) || "login";
+  return route === "device-admission" ? "login" : route;
+}
 export function App() {
-  const [page, P] = useState(location.hash.slice(1) || "login"),
+  const { isPublished: published } = usePublication(titles.length);
+  const initialAccount = sessionStorage.getItem(DEMO_SESSION_KEY) || "";
+  const initialPayment = getPaymentByKey(initialAccount);
+  const [page, P] = useState(viewerRoute),
     [phone, F] = useState(""),
+    [accountId, setAccountId] = useState(initialAccount),
+    [deviceMode, setDeviceMode] = useState(
+      () => sessionStorage.getItem(DEVICE_ADMISSION_MODE_KEY) || "new",
+    ),
     [otp, O] = useState(""),
     [modal, M] = useState(""),
     [err, E] = useState(""),
     [selected, B] = useState(null),
-    [receipt, setReceipt] = useState(null),
+    [payment, setPayment] = useState(initialPayment),
+    [receipt, setReceipt] = useState(
+      initialPayment?.status === PAYMENT_STATUS.confirmed
+        ? { name: initialPayment.offer.name, auto: initialPayment.auto }
+        : null,
+    ),
+    [outcome, setOutcome] = useState(PAYMENT_STATUS.confirmed),
     [auto, A] = useState(false),
     [adult, C] = useState(false),
     [filter, T] = useState("Home"),
@@ -188,7 +227,7 @@ export function App() {
   useEffect(() => {
     function sync() {
       C(false);
-      P(location.hash.slice(1) || "login");
+      P(viewerRoute());
       M("");
       V(false);
       E("");
@@ -208,11 +247,28 @@ export function App() {
     };
   }, []);
   const { plans: allPlans } = usePlans();
+  useEffect(() => {
+    if (!accountId && ["plans", "checkout"].includes(page)) {
+      sessionStorage.setItem(DEMO_SESSION_KEY, DIRECT_DEMO_ACCOUNT_KEY);
+      setAccountId(DIRECT_DEMO_ACCOUNT_KEY);
+      setPayment(getPaymentByKey(DIRECT_DEMO_ACCOUNT_KEY));
+    }
+  }, [accountId, page]);
   const plans = allPlans.filter((p) => !p.archived);
-  const plan =
-    plans.find((p) => p.id === selected) ||
-    plans.find((p) => p.hot) ||
-    plans[0];
+  const paymentPage =
+    page === "payment/pending" ||
+    page === "payment/failed" ||
+    page === "payment/success";
+  const recovering =
+    payment &&
+    (payment.status === PAYMENT_STATUS.pending ||
+      payment.status === PAYMENT_STATUS.failed) &&
+    (page === "payment/retry" || paymentPage);
+  const plan = recovering
+    ? payment.offer
+    : plans.find((p) => p.id === selected) ||
+      plans.find((p) => p.hot) ||
+      plans[0];
   const terms = JSON.stringify([
     plan.id,
     plan.price,
@@ -228,6 +284,50 @@ export function App() {
       if (page === "checkout") go("plans");
     }
   }, [terms, selected, page]);
+  useEffect(() => {
+    function syncPayment() {
+      if (!accountId) return;
+      setPayment(getPaymentByKey(accountId));
+    }
+    window.addEventListener("storage", syncPayment);
+    return () => window.removeEventListener("storage", syncPayment);
+  }, [accountId]);
+  useEffect(() => {
+    if (!payment) {
+      if (paymentPage || page === "payment/retry") go("plans");
+      return;
+    }
+    const target =
+      payment.status === PAYMENT_STATUS.confirmed
+        ? "payment/success"
+        : `payment/${payment.status}`;
+    // Never leave a pending attempt on a checkout route, even when the route
+    // was restored from a stale bookmark or another tab changed the account.
+    const unfinished =
+      payment.status === "pending" || payment.status === "failed";
+    if (unfinished && ["checkout", "plans", "home"].includes(page)) {
+      go(target);
+    } else if (page === "payment/retry" && payment.status !== "failed") {
+      go(target);
+    } else if (paymentPage && page !== target) {
+      go(target);
+    }
+  }, [payment?.status, page, paymentPage]);
+  useEffect(() => {
+    const id = sessionStorage.getItem("matka:current-device");
+    if (!id || !accountId || sessionStorage.getItem(DEVICE_ADMISSION_MODE_KEY)) return;
+    function checkDevice(event) {
+      if (event?.key && event.key !== DEVICE_STORAGE_KEY) return;
+      if (!getDevices(accountId).some(device => device.id === id)) signOut();
+    }
+    checkDevice();
+    window.addEventListener("storage", checkDevice);
+    window.addEventListener("focus", checkDevice);
+    return () => {
+      window.removeEventListener("storage", checkDevice);
+      window.removeEventListener("focus", checkDevice);
+    };
+  }, [accountId, page]);
   if (page === "admin" || page === "admin/plans")
     return (
       <Admin
@@ -244,9 +344,14 @@ export function App() {
   const login = page === "login",
     verify = page === "otp",
     home = page === "home",
-    checkout = page === "checkout";
+    checkout = page === "checkout" || page === "payment/retry",
+    deviceAdmission = page === "device-admission";
   const name = receipt?.name ?? plan.name;
-  const renewal = plan.mode === "Both" ? auto : plan.mode === "Auto-renew";
+  const renewal = recovering
+    ? payment.auto
+    : plan.mode === "Both"
+      ? auto
+      : plan.mode === "Auto-renew";
   function signOut() {
     F("");
     O("");
@@ -256,7 +361,73 @@ export function App() {
     B(null);
     A(false);
     setReceipt(null);
+    setPayment(null);
+    setAccountId("");
+    sessionStorage.removeItem("matka:current-device");
+    sessionStorage.removeItem(DEMO_SESSION_KEY);
+    sessionStorage.removeItem(DEVICE_ADMISSION_MODE_KEY);
     go("login");
+  }
+  function cancelDeviceAdmission() {
+    setAccountId("");
+    setPayment(null);
+    setReceipt(null);
+    sessionStorage.removeItem("matka:current-device");
+    sessionStorage.removeItem(DEMO_SESSION_KEY);
+    sessionStorage.removeItem(DEVICE_ADMISSION_MODE_KEY);
+    go("login");
+  }
+  function continueAfterDeviceAdmission(key = accountId) {
+    const saved = getPaymentByKey(key);
+    setPayment(saved);
+    sessionStorage.removeItem(DEVICE_ADMISSION_MODE_KEY);
+    sessionStorage.setItem("matka:current-device", demoIncomingDevices[deviceMode].id);
+    setReceipt(saved?.status === "confirmed" ? {name:saved.offer.name, auto:saved.auto} : null);
+    const target = saved?.status === "confirmed" ? "home" : saved ? "payment/" + saved.status : "plans";
+    P(target);
+    go(target);
+  }
+  async function completePayment(nextOutcome) {
+    // Direct design routes use a separate sandbox account so the outcome
+    // selector remains testable without requiring OTP first.
+    const key = accountId || DIRECT_DEMO_ACCOUNT_KEY;
+    if (!accountId) {
+      setAccountId(key);
+      sessionStorage.setItem(DEMO_SESSION_KEY, key);
+    }
+    const next = await beginPaymentByKey(
+      key,
+      plan,
+      renewal,
+      nextOutcome,
+      payment?.attempt || 0,
+    );
+    setPayment(next);
+    if (next.status === PAYMENT_STATUS.confirmed) {
+      setReceipt({ name: next.offer.name, auto: next.auto });
+      go("payment/success");
+    } else go(`payment/${next.status}`);
+  }
+  async function resolvePayment(nextOutcome) {
+    if (!accountId || !payment) return;
+    const next = await resolvePendingByKey(
+      accountId,
+      nextOutcome,
+      payment.attempt,
+    );
+    setPayment(next);
+    if (next?.status === PAYMENT_STATUS.confirmed) {
+      setReceipt({ name: next.offer.name, auto: next.auto });
+      go("payment/success");
+    } else if (next?.status === PAYMENT_STATUS.failed) go("payment/failed");
+  }
+  function retryPayment() {
+    if (!payment?.offer) return;
+    B(payment.offer.id);
+    A(payment.auto);
+    C(false);
+    setOutcome(PAYMENT_STATUS.confirmed);
+    go("payment/retry");
   }
   const save = () =>
     L(list.includes(pick) ? list.filter((n) => n !== pick) : [...list, pick]);
@@ -264,10 +435,6 @@ export function App() {
     N(i);
     M("details");
   };
-  const statuses = JSON.parse(localStorage.statuses || "{}");
-  const published = (i) =>
-    (statuses[i] || (i === 9 || i === 10 ? "Draft" : "Published")) ===
-    "Published";
   const row = (label, source) => {
     let items = source.filter(published);
     return (
@@ -284,7 +451,13 @@ export function App() {
       </section>
     );
   };
-  const prefs = JSON.parse(localStorage.getItem("matka-account") || "{}");
+  const prefs = JSON.parse(
+    localStorage.getItem(
+      preferencesStorageKey(
+        accountId === DIRECT_DEMO_ACCOUNT_KEY ? "" : accountId,
+      ),
+    ) || "{}",
+  );
   const recent = (prefs.history || starterHistory)
     .map((entry) => titles.indexOf(entry.title))
     .filter((i) => i >= 0 && published(i) && i !== 2);
@@ -394,7 +567,20 @@ export function App() {
             </div>
           )}
         </main>
-      ) : checkout || page === "plans" ? (
+      ) : deviceAdmission ? (
+        <main className="gate device-admission-gate">
+          <Wall />
+          <header>{logo}</header>
+          <section className="card device-admission-shell">
+            <DeviceAdmission
+              accountId={accountId}
+              mode={deviceMode}
+              onCancel={cancelDeviceAdmission}
+              onAdmitted={() => continueAfterDeviceAdmission()}
+            />
+          </section>
+        </main>
+      ) : checkout || page === "plans" || paymentPage ? (
         <Pricing
           logo={logo}
           plans={plans}
@@ -407,7 +593,11 @@ export function App() {
           confirm={C}
           go={(target) => {
             if (target === "home")
-              setReceipt({ name: plan.name, auto: renewal });
+              setReceipt(
+                payment?.status === PAYMENT_STATUS.confirmed
+                  ? { name: payment.offer.name, auto: payment.auto }
+                  : { name: plan.name, auto: renewal },
+              );
             if (target === "checkout") B(plan.id);
             go(target);
           }}
@@ -417,6 +607,13 @@ export function App() {
             V(true);
           }}
           exit={signOut}
+          outcome={outcome}
+          setOutcome={setOutcome}
+          paymentStatus={paymentPage ? payment?.status : undefined}
+          payment={payment}
+          retry={retryPayment}
+          resolvePending={resolvePayment}
+          pay={completePayment}
         />
       ) : (
         <main className="gate">
@@ -431,15 +628,29 @@ export function App() {
 
           <form
             className="card login"
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
               if (login) {
                 if (phone.length !== 10)
                   return E("Enter a 10-digit mobile number.");
                 O("");
                 go("otp");
-              } else if (otp === "123456") go("plans");
-              else E("Use 123456 for this preview.");
+              } else if (otp === "123456" && phone.length === 10) {
+                const normalized = normalizePhone(phone);
+                F(normalized);
+                const key = await deriveAccountKey(normalized);
+                setAccountId(key);
+                sessionStorage.setItem(DEMO_SESSION_KEY, key);
+                const admission = admitDevice(
+                  key,
+                  demoIncomingDevices[deviceMode],
+                );
+                if (admission.ok) continueAfterDeviceAdmission(key);
+                else {
+                  sessionStorage.setItem(DEVICE_ADMISSION_MODE_KEY, deviceMode);
+                  go("device-admission");
+                }
+              } else E("Use 123456 for this preview.");
             }}
           >
             {verify ? (
@@ -492,6 +703,31 @@ export function App() {
                 }}
               />
             </div>
+            {verify && (
+              <fieldset className="device-mode" aria-label="Demo device mode">
+                <legend>Demo sign-in device</legend>
+                <label>
+                  <input
+                    type="radio"
+                    name="device-mode"
+                    value="new"
+                    checked={deviceMode === "new"}
+                    onChange={() => setDeviceMode("new")}
+                  />
+                  Chrome on Windows
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="device-mode"
+                    value="third"
+                    checked={deviceMode === "third"}
+                    onChange={() => setDeviceMode("third")}
+                  />
+                  Third device (test limit)
+                </label>
+              </fieldset>
+            )}
             {err && <small role="alert">{err}</small>}
             <button className="primary">
               {verify ? "Verify & continue" : "Watch Now"}{" "}
@@ -514,7 +750,10 @@ export function App() {
         </main>
       )}
       {modal && (
-        <Dialog close={() => M("")}>
+        <Dialog
+          close={() => M("")}
+          labelledBy={modal === "details" ? "title-dialog-heading" : undefined}
+        >
           {modal === "details" ? (
             <TitleDetails
               index={pick}
@@ -530,6 +769,7 @@ export function App() {
             />
           ) : modal === "Account" ? (
             <Account
+              accountId={accountId === DIRECT_DEMO_ACCOUNT_KEY ? "" : accountId}
               name={name}
               auto={receipt?.auto ?? renewal}
               onChangePlan={() => go("plans")}

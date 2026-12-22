@@ -397,6 +397,97 @@
 .bill small {
   color: var(--muted);
 }
+.demoOutcome {
+  border: 1px solid #ffffff1e;
+  border-radius: 14px;
+  margin: 22px 0 8px;
+  padding: 12px;
+}
+.demoOutcome legend {
+  color: #dedbe4;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 0 5px;
+}
+.demoOutcome .steps {
+  width: 100%;
+  background: #15141a;
+  box-shadow: none;
+}
+.demoOutcome .steps button {
+  flex: 1;
+  padding: 8px 10px;
+}
+.demoOutcome small {
+  display: block;
+  margin-top: 9px;
+  line-height: 1.4;
+}
+.paymentStatus .offerIntro {
+  max-width: 620px;
+  margin-top: 9vh;
+}
+.paymentStatus .offerIntro h1 {
+  margin: 0;
+}
+.statusMark {
+  width: 60px;
+  height: 60px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid #ffc05288;
+  color: var(--sun);
+  background: #ffc05216;
+}
+.statusMark svg {
+  width: 28px;
+  height: 28px;
+}
+.statusMark.failed {
+  color: #ffb3a6;
+  border-color: #ff755f88;
+  background: #ff755f16;
+}
+.statusMark.confirmed {
+  color: #5ce5b7;
+  border-color: #00bf8580;
+  background: #00b67b15;
+}
+.statusLead {
+  max-width: 510px;
+  color: #c9c4cb;
+  line-height: 1.55;
+  margin: 0;
+}
+.statusCard {
+  margin-top: 10px;
+}
+.statusNote {
+  border-top: 1px solid #ffffff1c;
+  padding-top: 16px;
+  color: #c9c4cb;
+  line-height: 1.5;
+}
+.statusActions {
+  display: flex;
+  gap: 10px;
+  margin-top: 22px;
+}
+.statusActions button {
+  flex: 1;
+  justify-content: center;
+  border-radius: 99px;
+  padding: 13px 16px;
+}
+.statusActions .primary {
+  background: linear-gradient(110deg, #ffd36d, #ffa300);
+  color: #181410;
+}
+.statusActions .secondary {
+  border: 1px solid #ffffff29;
+  color: #e8e1e6;
+}
 @media (max-width: 1060px) and (min-width: 901px) {
   .pricing {
     padding-inline: 2%;
@@ -523,6 +614,9 @@
   }
   .bill {
     padding: 22px;
+  }
+  .paymentStatus .offerIntro {
+    margin-top: 5vh;
   }
 }
 @media (max-width: 400px) {

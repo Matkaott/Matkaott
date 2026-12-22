@@ -33,7 +33,7 @@ export default function TitleDetails({
     return (
       <div className="transfer">
         <Monitor size={38} color="#ffc052" />
-        <h2>Already streaming</h2>
+        <h2 id="title-dialog-heading">Already streaming</h2>
         <p>
           Matka OTT on Android is playing a video. Switch playback to this
           device? Both devices will stay signed in.
@@ -59,7 +59,7 @@ export default function TitleDetails({
       <div className="line">
         {poster}
         <div>
-          <h2>{title}</h2>
+          <h2 id="title-dialog-heading">{title}</h2>
           <p>{format} · Hindi · 18+</p>
           <small>Mature themes</small>
         </div>

@@ -1,0 +1,47 @@
+.publication-panel {
+  display: grid;
+  gap: 14px;
+  text-align: left;
+}
+.publication-panel h2 {
+  padding-right: 24px;
+}
+.publication-panel fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #84848466;
+  border-radius: 10px;
+  display: grid;
+  gap: 10px;
+}
+.publication-panel legend {
+  font-weight: 700;
+  padding: 0 4px;
+}
+.publication-panel input:not([type="checkbox"]),
+.publication-panel progress {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+}
+.publication-panel input[type="datetime-local"] {
+  color: inherit;
+  background: transparent;
+  border: 1px solid #84848466;
+  padding: 8px;
+  border-radius: 6px;
+}
+.publication-panel button {
+  min-height: 36px;
+  border: 1px solid #84848466;
+  border-radius: 8px;
+  padding: 5px 12px;
+}
+.publication-panel button:disabled {
+  opacity: 0.45;
+}
+.publication-panel strong,
+.publication-panel small {
+  overflow-wrap: anywhere;
+}
