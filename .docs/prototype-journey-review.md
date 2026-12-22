@@ -1,6 +1,6 @@
 # Prototype journey review
 
-[Issue #9](https://github.com/Matkaott/Matkaott/issues/9) remains open for sessions with representative viewers and editors. The observations below are engineering checks against prototype revision `9f47b8e`, using Chromium, a fresh browser profile and a 390 × 844 CSS-pixel viewport. Start at [the local preview](http://127.0.0.1:5187/).
+[Issue #9](https://github.com/Matkaott/Matkaott/issues/9) tracks prototype journey review. The observations below are engineering checks against prototype revision `9f47b8e`, using Chromium, a fresh browser profile and a 390 × 844 CSS-pixel viewport. Start at [the local preview](http://127.0.0.1:5187/).
 
 | Journey | Steps to reproduce | Observed result |
 | --- | --- | --- |
@@ -24,4 +24,6 @@ In Studio, open **Content library → Ek Pal**, choose a local video or **Use de
 
 Ask a viewer to buy a plan, resume after an uncertain payment, then watch on a different device while another stream is active. Ask an editor to change the homepage order, check what viewers see, and restore the previous order. Let participants choose their next action before offering help.
 
-For each attempt record the participant's role, device or assistive technology, last step reached, whether they completed it unaided, wrong turns and any feedback they expected. Mark unavailable prototype steps separately. Participant results and artwork or copy approval are outstanding.
+For each attempt record the participant's role, device or assistive technology, last step reached, whether they completed it unaided, wrong turns and any feedback they expected. Mark unavailable prototype steps separately.
+
+The project owner confirmed that feedback was positive and the current prototype UI is approved to proceed. Individual participant measurements were not supplied. Final artwork licensing and copy approval remain separate decisions.
