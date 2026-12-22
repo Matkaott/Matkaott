@@ -67,6 +67,6 @@ jobs are pending. CI has read-only contents access and targets no environment.
 ## CI
 
 Pull requests and pushes to main run the workspace checks above through
-pnpm test, plus `pnpm audit --audit-level high` and worker startup checks
+pnpm test, plus `pnpm audit --audit-level high` and web and worker startup checks
 for all profiles and missing configuration. CI rejects tracked local env
 and key filenames. This guard does not inspect arbitrary file contents.

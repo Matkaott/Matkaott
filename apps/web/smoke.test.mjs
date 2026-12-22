@@ -4,7 +4,6 @@ import { test } from "node:test";
 import next from "next";
 
 test("viewer is public and staff access is closed", async (t) => {
-  process.env.MATKA_ENV ??= "development";
   const app = next({ dev: false });
   await app.prepare();
   const server = createServer(app.getRequestHandler());

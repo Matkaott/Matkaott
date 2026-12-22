@@ -43,3 +43,21 @@ jobs:
               grep -F "\"environment\":\"$target\""
           done
           if node apps/worker/dist/index.js; then exit 1; fi
+
+      - name: Verify web profiles and startup failures
+        working-directory: apps/web
+        run: |
+          unset MATKA_ENV
+          for target in staging production; do
+            node --env-file=../../config/.env.$target.example --test smoke.test.mjs |
+              grep -F "\"environment\":\"$target\""
+          done
+          check_rejection() {
+            if output=$(node --test smoke.test.mjs 2>&1); then
+              exit 1
+            fi
+            grep -qF "Set MATKA_ENV" <<< "$output"
+            [[ "$output" != *invalid-marker* ]]
+          }
+          check_rejection
+          MATKA_ENV=invalid-marker check_rejection
