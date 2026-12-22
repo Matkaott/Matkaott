@@ -12,6 +12,10 @@
 
 ## Participant session
 
+### Engineering check of the current checkout
+
+In the local browser, Continue from Plans opened Confirm your plan. Demo pay was disabled with the declaration unchecked. Selecting Pending and checking the declaration enabled Demo pay. No payment was submitted in this check. The automated suite covers pending attempts and retries. This check does not establish participant completion or screen reader usability.
+
 The table above records the original review. In the updated prototype, test payment recovery from Billing by selecting **Pending** and submitting Demo pay. Refresh or sign out and verify the same fictional number again. Choose **Mark failed**, then **Retry payment**, select **Success**, and confirm the declaration. Check the plan and total on the receipt before continuing to Home. In a separate run, choose **Confirm payment** on a pending attempt. The browser checks also exercised changing the plan price in Studio while payment was pending and resolving the attempt from a second tab.
 
 At the verification-code step, select **Third device (test limit)**. Try cancelling, then repeat and select the streaming device. After confirmation, check the retained device and the new iPad in Account.
