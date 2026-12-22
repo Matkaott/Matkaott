@@ -13,7 +13,7 @@ denies GET /admin with an uncached 403 pending staff authentication and
 authorization. No staff data or actions are available.
 
 The worker emits one JSON startup event and exits. Development watch mode
-restarts it on source changes. Job processing awaits the database and queue.
+restarts it on source changes. No production job topics are registered yet.
 Both apps consume the event contract and shared TypeScript settings in
 packages/. Restart pnpm dev after editing shared packages.
 
@@ -105,7 +105,7 @@ and other domain tables belong to later tickets. The application can read and
 write accounts. It cannot create tables or read Prisma migration history.
 Run test:db on an isolated test database only. CI provisions a disposable
 PostgreSQL container, applies migrations twice and checks these permissions.
-The first migration has no preceding release to upgrade.
+The job migration also upgrades databases with just the initial Account table.
 
 ## API v1
 
@@ -130,3 +130,28 @@ The delay convention does not itself implement rate limiting.
 
 Run `pnpm exec turbo test --filter=@matka/web` to build and check API
 responses, permissions, retry headers and the server-only import boundary.
+
+## Transactional jobs
+
+The PostgreSQL Job table doubles as the outbox. In the same Prisma transaction
+as the business change, call `await enqueue(tx, topic, key, payload)` from
+`@matka/database`. Use a stable key for each event. The first insert wins.
+A duplicate returns false and leaves the original payload intact, even after
+completion. Producers must separately guard their own business writes.
+
+A worker handler calls `runNext(topic, handle)` from `apps/worker/src/jobs.ts`
+once per claim. It skips locked rows and returns idle when none are due.
+Use the supplied transaction for all handler writes. A successful handler
+commits its effects and completion together. A thrown error rolls back the
+handler's writes, then schedules a retry after 30 seconds. Five failed attempts
+leave the row incomplete with attempts = 5 for inspection. Completed rows
+retain their keys for deduplication.
+
+Keep handlers short enough for Prisma's five-second transaction timeout.
+A crash or aborted transaction releases the claim without recording an attempt.
+External effects require the same idempotency key at the destination.
+The startup command only checks configuration until a domain handler exists.
+
+Run `pnpm build`, then set DATABASE_URL for an isolated migrated database
+and run `pnpm --filter @matka/worker test:db`. Tests use unique topics and
+leave job records in that database. CI discards the container after testing.

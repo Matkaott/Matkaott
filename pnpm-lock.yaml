@@ -58,6 +58,9 @@ importers:
       '@matka/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@matka/database':
+        specifier: workspace:*
+        version: link:../../packages/database
     devDependencies:
       '@matka/typescript-config':
         specifier: workspace:*

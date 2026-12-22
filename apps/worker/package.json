@@ -6,8 +6,9 @@
     "dev": "node --watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
+    "test:db": "node --test jobs.test.mjs",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": { "@matka/contracts": "workspace:*" },
+  "dependencies": { "@matka/contracts": "workspace:*", "@matka/database": "workspace:*" },
   "devDependencies": { "@matka/typescript-config": "workspace:*" }
 }

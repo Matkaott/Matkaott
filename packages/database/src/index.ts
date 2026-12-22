@@ -9,3 +9,6 @@ export const db = new PrismaClient({
     connectionTimeoutMillis: 5000,
   }),
 });
+
+export type { Job, Prisma } from "./generated/client.js";
+export { enqueue } from "./enqueue.js";

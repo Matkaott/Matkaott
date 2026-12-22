@@ -12,3 +12,15 @@ model Account {
   id        String   @id @default(uuid()) @db.Uuid
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 }
+
+model Job {
+  topic       String
+  key         String
+  payload     Json
+  attempts    Int       @default(0)
+  availableAt DateTime  @default(now()) @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+
+  @@id([topic, key])
+  @@index([topic, completedAt, availableAt])
+}
