@@ -38,3 +38,4 @@ Desktop.ini
 .idea/
 .vscode/
 *.swp
+/apps/web/next-env.d.ts

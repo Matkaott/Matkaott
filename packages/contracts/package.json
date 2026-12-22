@@ -1,0 +1,8 @@
+{
+  "name": "@matka/contracts",
+  "private": true,
+  "type": "module",
+  "exports": "./dist/index.js",
+  "scripts": { "build": "tsc", "typecheck": "tsc --noEmit" },
+  "devDependencies": { "@matka/typescript-config": "workspace:*" }
+}
