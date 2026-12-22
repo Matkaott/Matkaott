@@ -106,3 +106,27 @@ write accounts. It cannot create tables or read Prisma migration history.
 Run test:db on an isolated test database only. CI provisions a disposable
 PostgreSQL container, applies migrations twice and checks these permissions.
 The first migration has no preceding release to upgrade.
+
+## API v1
+
+Import the Zod schemas and inferred types from `@matka/contracts/v1` in
+clients and servers. Keep credentials and authorization decisions on the
+server. Route handlers use the server-only `apiError` helper. These responses
+use `Cache-Control: no-store`.
+
+- `GET /api/v1/plans?limit=20&offset=0` returns `items` and a `page` with
+  limit, offset and nextOffset. Pass nextOffset as offset until it is null.
+  Defaults are 20 and 0. Supply each parameter once using unsigned decimal
+  integers, with a limit of 1–100. The list is empty pending offer publishing.
+- `POST /api/v1/admin/uploads` denies all grants until staff authorization
+  is available. Caller-supplied roles have no authority.
+
+Handled errors use `{"error":{"code":"INVALID_REQUEST"}}`. Correct invalid
+requests (400), obtain permission for FORBIDDEN (403), and surface
+INTERNAL_ERROR (500) without exposing diagnostics. For RATE_LIMITED (429)
+and UNAVAILABLE (503), wait at least `error.retryAfterSeconds` seconds,
+also sent as Retry-After. Retry only safe or idempotent operations.
+The delay convention does not itself implement rate limiting.
+
+Run `pnpm exec turbo test --filter=@matka/web` to build and check API
+responses, permissions, retry headers and the server-only import boundary.

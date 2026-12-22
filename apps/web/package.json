@@ -1,18 +1,20 @@
 {
   "name": "@matka/web",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "node --env-file=../../config/.env.development.example --test smoke.test.mjs"
+    "test": "node --conditions=react-server --test api.test.mjs && node --env-file=../../config/.env.development.example --test smoke.test.mjs"
   },
   "dependencies": {
     "@matka/contracts": "workspace:*",
     "next": "16.5.3",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "server-only": "0.0.1"
   },
   "devDependencies": {
     "@matka/typescript-config": "workspace:*",

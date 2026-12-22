@@ -1,0 +1,37 @@
+import { z } from "zod";
+
+const decimal = z.string().regex(/^(0|[1-9][0-9]*)$/).transform(Number);
+
+const limit = z.int().min(1).max(100);
+const offset = z.int().nonnegative();
+
+export const pageQuery = z.strictObject({
+  limit: decimal.pipe(limit).default(20),
+  offset: decimal.pipe(offset).default(0),
+});
+
+export const pageInfo = z.strictObject({ limit, offset, nextOffset: offset.nullable() });
+
+export const plansResponse = z.strictObject({
+  items: z.array(z.strictObject({
+    offerVersion: z.string().min(1),
+    amountMinor: z.int().nonnegative(),
+    currency: z.string().regex(/^[A-Z]{3}$/),
+    eligible: z.boolean(),
+  })),
+  page: pageInfo,
+});
+
+export type PlansResponse = z.infer<typeof plansResponse>;
+
+export const errorResponse = z.strictObject({
+  error: z.union([
+    z.strictObject({ code: z.enum(["INVALID_REQUEST", "FORBIDDEN", "INTERNAL_ERROR"]) }),
+    z.strictObject({
+      code: z.enum(["RATE_LIMITED", "UNAVAILABLE"]),
+      retryAfterSeconds: z.int().positive(),
+    }),
+  ]),
+});
+
+export type ApiError = z.infer<typeof errorResponse>["error"];

@@ -19,4 +19,35 @@ test("viewer is public and staff access is closed", async (t) => {
   const staff = await fetch(`${base}/admin`);
   assert.equal(staff.status, 403);
   assert.match(staff.headers.get("cache-control"), /no-store/);
+
+  await t.test("v1 lists only published plans with bounded pagination", async () => {
+    const response = await fetch(`${base}/api/v1/plans?limit=5&offset=10`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("cache-control"), /no-store/);
+    assert.deepEqual(await response.json(), {
+      items: [], page: { limit: 5, offset: 10, nextOffset: null },
+    });
+  });
+
+  await t.test("v1 rejects ambiguous or invalid pagination without reflecting input", async () => {
+    for (const query of ["limit=0", "limit=101", "limit=1&limit=2", "offset=-1", "offset=1e3", "token=secret"]) {
+      const response = await fetch(`${base}/api/v1/plans?${query}`);
+      assert.equal(response.status, 400);
+      assert.equal(response.headers.get("retry-after"), null);
+      assert.deepEqual(await response.json(), { error: { code: "INVALID_REQUEST" } });
+    }
+  });
+
+  await t.test("v1 never trusts a caller-supplied staff role", async () => {
+    const response = await fetch(`${base}/api/v1/admin/uploads`, {
+      method: "POST", headers: { "X-Role": "admin" },
+    });
+    assert.equal(response.status, 403);
+    assert.match(response.headers.get("cache-control"), /no-store/);
+    assert.deepEqual(await response.json(), { error: { code: "FORBIDDEN" } });
+  });
+});
+
+test("the server response helper is unavailable outside the React server", async () => {
+  await assert.rejects(import("./app/api/v1/errors.ts"), /Client Component/);
 });
