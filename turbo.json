@@ -1,5 +1,8 @@
 {
   "tasks": {
+    "@matka/database#generate": { "outputs": ["src/generated/**"] },
+    "@matka/database#build": { "dependsOn": ["generate"], "outputs": ["dist/**"] },
+    "@matka/database#typecheck": { "dependsOn": ["generate"] },
     "dev": { "passThroughEnv": ["MATKA_ENV"], "dependsOn": ["^build"], "cache": false, "persistent": true },
     "build": { "dependsOn": ["^build"], "outputs": ["dist/**", ".next/**", "!.next/cache/**"] },
     "typecheck": { "dependsOn": ["^build"] },

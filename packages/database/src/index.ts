@@ -1,0 +1,11 @@
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "./generated/client.js";
+import { databaseUrl } from "./connection.js";
+
+export const db = new PrismaClient({
+  adapter: new PrismaPg({
+    connectionString: databaseUrl(process.env.DATABASE_URL, "matka_app"),
+    max: 5,
+    connectionTimeoutMillis: 5000,
+  }),
+});

@@ -61,3 +61,26 @@ jobs:
           }
           check_rejection
           MATKA_ENV=invalid-marker check_rejection
+
+      - name: Migrate empty PostgreSQL and check runtime permissions
+        run: |
+          admin=$(openssl rand -hex 24)
+          container=$(docker run -d -p 127.0.0.1::5432 -e POSTGRES_PASSWORD="$admin" -e POSTGRES_DB=matka postgres:18)
+          trap 'docker rm -f "$container"' EXIT
+          export PGHOST=127.0.0.1 PGUSER=postgres PGDATABASE=matka
+          PGPORT=$(docker port "$container" 5432/tcp | cut -d: -f2)
+          export PGPORT
+          for attempt in {1..30}; do
+            if pg_isready -q; then break; fi
+            sleep 1
+          done
+          app=$(openssl rand -hex 24)
+          migration=$(openssl rand -hex 24)
+          PGPASSWORD="$admin" APP_PASSWORD="$app" MIGRATION_PASSWORD="$migration" \
+            psql -X -v ON_ERROR_STOP=1 -f packages/database/provision.sql
+          for attempt in 1 2; do
+            MIGRATION_DATABASE_URL="postgresql://matka_migrate:$migration@$PGHOST:$PGPORT/matka" \
+              pnpm --filter @matka/database migrate
+          done
+          DATABASE_URL="postgresql://matka_app:$app@$PGHOST:$PGPORT/matka" \
+            pnpm --filter @matka/database test:db

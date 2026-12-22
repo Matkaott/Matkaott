@@ -52,7 +52,7 @@ after building, start a fresh shell with MATKA_ENV unset and run
 `node --env-file=config/.env.staging.example apps/worker/dist/index.js`.
 Existing process variables override Node env files.
 
-No service currently requires a secret. Keep future local values in ignored
+The web and worker scaffolds do not connect to PostgreSQL yet. Keep local values in ignored
 .env.local files and inject deployed credentials from the target's secret
 store at runtime. Never put secrets in examples, NEXT_PUBLIC_* variables,
 startup events, build inputs or shared repository variables. Rotate any
@@ -61,7 +61,7 @@ exposed value immediately. A profile label alone cannot isolate resources.
 A repository administrator must create GitHub environments named development,
 staging and production, set each environment variable MATKA_ENV to its name,
 and restrict staging and production deployments to main. Use environment-scoped
-secrets only in trusted deployment jobs. Hosting, databases and deployment
+secrets only in trusted deployment jobs. Hosted databases and deployment
 jobs are pending. CI has read-only contents access and targets no environment.
 
 ## CI
@@ -70,3 +70,39 @@ Pull requests and pushes to main run the workspace checks above through
 pnpm test, plus `pnpm audit --audit-level high` and web and worker startup checks
 for all profiles and missing configuration. CI rejects tracked local env
 and key filenames. This guard does not inspect arbitrary file contents.
+
+## PostgreSQL and Prisma
+
+Use PostgreSQL 18 and psql on a dedicated local cluster. The bootstrap
+creates two cluster-wide login roles once. Run it as a database administrator
+against a fresh database. Use different random hex passwords for each role.
+The following Bash example assumes local admin access through psql.
+
+```sh
+export PGHOST=127.0.0.1 PGPORT=55423 PGUSER=postgres
+createdb matka
+app=$(openssl rand -hex 24)
+migration=$(openssl rand -hex 24)
+APP_PASSWORD="$app" MIGRATION_PASSWORD="$migration" \
+  psql -X -d matka -v ON_ERROR_STOP=1 -f packages/database/provision.sql
+pnpm exec turbo build --filter=@matka/database
+MIGRATION_DATABASE_URL="postgresql://matka_migrate:$migration@$PGHOST:$PGPORT/matka" \
+  pnpm --filter @matka/database migrate
+DATABASE_URL="postgresql://matka_app:$app@$PGHOST:$PGPORT/matka" \
+  pnpm --filter @matka/database test:db
+```
+
+Save the credentials separately in a private local store before closing the
+shell. Only the migration command needs the direct MIGRATION_DATABASE_URL.
+Repeat it to verify no migrations remain. The runtime gets only DATABASE_URL.
+Use percent-encoded passwords in URLs. Only the sslmode query option is accepted.
+Import `db` from `@matka/database` in Node server code. Each process shares a
+Prisma client with a maximum of five connections and a five-second connection
+timeout. Budget connections across all replicas before hosting.
+
+The initial Account table holds a UUID and UTC creation time. Identity fields
+and other domain tables belong to later tickets. The application can read and
+write accounts. It cannot create tables or read Prisma migration history.
+Run test:db on an isolated test database only. CI provisions a disposable
+PostgreSQL container, applies migrations twice and checks these permissions.
+The first migration has no preceding release to upgrade.

@@ -1,0 +1,7 @@
+CREATE TABLE "Account" (
+    "id" UUID NOT NULL,
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "Account_pkey" PRIMARY KEY ("id")
+);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON "Account" TO matka_app;
