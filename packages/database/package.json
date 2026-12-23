@@ -2,7 +2,7 @@
   "name": "@matka/database",
   "private": true,
   "type": "module",
-  "exports": { "node": "./dist/index.js" },
+  "exports": { "types": "./dist/index.d.ts", "node": "./dist/index.js" },
   "scripts": {
     "generate": "prisma generate",
     "build": "tsc",

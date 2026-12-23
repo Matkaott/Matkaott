@@ -6,7 +6,7 @@ import { db } from "./dist/index.js";
 after(() => db.$disconnect());
 
 test("one shared profile, unique canonical phone and revocable sessions", async (t) => {
-  const phone = "+91" + Math.floor(9000000000 + Math.random() * 1e9);
+  const phone = `+91${Math.floor(9000000000 + Math.random() * 1e9)}`;
   const account = await db.account.create({ data: { phone } });
   const accountId = account.id;
   t.after(() => db.account.delete({ where: { id: accountId } }));

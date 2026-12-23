@@ -7,10 +7,12 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
+    "test:db": "node --env-file=../../config/.env.development.example --test otp.test.mjs",
     "test": "node --conditions=react-server --test api.test.mjs && node --env-file=../../config/.env.development.example --test smoke.test.mjs"
   },
   "dependencies": {
     "@matka/contracts": "workspace:*",
+    "@matka/database": "workspace:*",
     "next": "16.5.3",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

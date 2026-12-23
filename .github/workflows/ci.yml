@@ -83,4 +83,4 @@ jobs:
               pnpm --filter @matka/database migrate
           done
           DATABASE_URL="postgresql://matka_app:$app@$PGHOST:$PGPORT/matka" \
-            pnpm --filter @matka/database --filter @matka/worker test:db
+            pnpm --filter @matka/database --filter @matka/worker --filter @matka/web test:db

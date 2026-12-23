@@ -10,6 +10,12 @@ export const phoneNumber = z.string().trim().max(40).transform((input, ctx) => {
   return phone.number;
 });
 
+export const challengeRequest = z.strictObject({ phone: phoneNumber });
+export const challengeResponse = z.strictObject({
+  challengeId: z.uuid(),
+  retryAfterSeconds: z.int().positive(),
+});
+
 const decimal = z.string().regex(/^(0|[1-9][0-9]*)$/).transform(Number);
 
 const limit = z.int().min(1).max(100);

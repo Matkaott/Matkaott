@@ -100,9 +100,11 @@ Import `db` from `@matka/database` in Node server code. Each process shares a
 Prisma client with a maximum of five connections and a five-second connection
 timeout. Budget connections across all replicas before hosting.
 
-The initial Account table holds a UUID and UTC creation time. Identity fields
-and other domain tables belong to later tickets. The application can read and
-write accounts. It cannot create tables or read Prisma migration history.
+Each account has one shared profile, backfilled for existing rows and created
+on insert. The application can update preferences but cannot remove or
+reassign profiles. Phone numbers are unique in E.164 form when present.
+Legacy accounts without a number cannot be found by phone. The application
+cannot create tables or read Prisma migration history.
 Run test:db on an isolated test database only. CI provisions a disposable
 PostgreSQL container, applies migrations twice and checks these permissions.
 The job migration also upgrades databases with just the initial Account table.
@@ -114,6 +116,17 @@ clients and servers. Keep credentials and authorization decisions on the
 server. Route handlers use the server-only `apiError` helper. These responses
 use `Cache-Control: no-store`.
 
+- `POST /api/v1/otp/challenges` accepts `{"phone":"9876543210"}` (India by
+  default, or include an international + prefix). For isolated local testing
+  set MATKA_ENV=development, DATABASE_URL and a six-digit MATKA_MOCK_OTP
+  in the environment before starting the server. This simulates delivery
+  with a preset code. No SMS is sent. Other profiles return 503.
+  A 201 response includes challengeId and retryAfterSeconds. Challenges
+  expire in five minutes. A resend supersedes the previous challenge.
+  Allow 30 seconds between requests and three per number per rolling
+  15 minutes. Run `pnpm --filter @matka/web test:db` after building with
+  a migrated disposable database available at test time. Verification
+  and session issuance are tracked in #28.
 - `GET /api/v1/plans?limit=20&offset=0` returns `items` and a `page` with
   limit, offset and nextOffset. Pass nextOffset as offset until it is null.
   Defaults are 20 and 0. Supply each parameter once using unsigned decimal
