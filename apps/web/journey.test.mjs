@@ -124,4 +124,90 @@ test("subscriber journey survives refresh, failure and retry, then clears expire
   await page.reload();
   await page.getByLabel("Mobile number").waitFor();
   assert.deepEqual(errors, []);
+  await t.test("enforces device replacement and rejects stale checkout offers", async (scenario) => {
+    process.env.MATKA_MOCK_OTP = String(randomInt(100000, 1000000));
+    const [prepaid, recurring] = await Promise.all([
+      fixtureDb.offer.findFirstOrThrow({ where: { planId: plan.id, billingMethod: "PREPAID" } }),
+      fixtureDb.offer.findFirstOrThrow({ where: { planId: plan.id, billingMethod: "RECURRING" } }),
+    ]);
+    const phone = `8${String(randomInt(100000000, 999999999))}`;
+    const contexts = await Promise.all([
+      browser.newContext({ viewport: { width: 390, height: 844 } }),
+      browser.newContext({ viewport: { width: 390, height: 844 } }),
+      browser.newContext({ viewport: { width: 390, height: 844 } }),
+    ]);
+    const pages = await Promise.all(contexts.map((context) => context.newPage()));
+    for (const page of pages) page.setDefaultTimeout(12000);
+    scenario.after(async () => {
+      await Promise.all(contexts.map((context) => context.close()));
+    });
+
+    async function unlockOtpCooldown() {
+      await fixtureDb.loginChallenge.updateMany({
+        where: { phone: `+91${phone}` },
+        // Keep createdAt < retryAt valid while removing this disposable phone's
+        // challenges from the rolling 15-minute window.
+        data: { createdAt: new Date(Date.now() - 16 * 60_000) },
+      });
+    }
+    async function signIn(page) {
+      const button = (label) => page.getByRole("button", { name: label });
+      await page.goto(base);
+      await page.getByLabel("Mobile number").fill(phone);
+      await button("Watch now").click();
+      await page.getByLabel("One-time code").waitFor();
+      await page.getByLabel("One-time code").fill(process.env.MATKA_MOCK_OTP);
+      await button("Continue").click();
+    }
+
+    await signIn(pages[0]);
+    await pages[0].getByText("Pick a plan. Press play.").waitFor();
+    await unlockOtpCooldown();
+    await signIn(pages[1]);
+    await pages[1].getByText("Pick a plan. Press play.").waitFor();
+
+    const account = await fixtureDb.account.findUniqueOrThrow({ where: { phone: `+91${phone}` } });
+    assert.equal(await fixtureDb.deviceSession.count({ where: { accountId: account.id, revokedAt: null } }), 2);
+
+    await unlockOtpCooldown();
+    await signIn(pages[2]);
+    const thirdButton = (label) => pages[2].getByRole("button", { name: label });
+    await pages[2].getByText("Make room for").waitFor();
+    assert.equal(await pages[2].getByRole("radio").count(), 2);
+    assert.ok(await thirdButton("Continue").isDisabled());
+    await pages[2].getByRole("radio").first().check();
+    await thirdButton("Continue").click();
+    await pages[2].getByText("Pick a plan. Press play.").waitFor();
+
+    const sessions = await fixtureDb.deviceSession.findMany({
+      where: { accountId: account.id },
+      orderBy: { createdAt: "asc" },
+    });
+    assert.equal(sessions.length, 3);
+    assert.equal(sessions.filter((session) => session.revokedAt).length, 1);
+    assert.equal(await fixtureDb.deviceSession.count({ where: { accountId: account.id, revokedAt: null } }), 2);
+    await pages[0].evaluate(() => window.dispatchEvent(new Event("focus")));
+    await pages[0].getByLabel("Mobile number").waitFor();
+
+    let orders = 0;
+    pages[2].on("request", request => {
+      if (request.url() === `${base}/api/v1/orders` && request.method() === "POST") orders++;
+    });
+
+    async function rejectStaleOffer(mode, id, data) {
+      await thirdButton(new RegExp(`${name}.*${mode}`, "i")).click();
+      await thirdButton("Continue").click();
+      await pages[2].getByText("Ready when you are.").waitFor();
+      await fixtureDb.offer.update({ where: { id }, data });
+      await pages[2].getByRole("checkbox").check();
+      await thirdButton("Simulate payment").click();
+      await pages[2].getByText("Please review the current plans before trying again.", { exact: true }).waitFor();
+      await pages[2].getByText("Pick a plan. Press play.").waitFor();
+      assert.equal(orders, 0);
+      assert.equal(await fixtureDb.order.count({ where: { accountId: account.id } }), 0);
+    }
+
+    await rejectStaleOffer("Prepaid", prepaid.id, { amountMinor: 6499 });
+    await rejectStaleOffer("Auto-renew", recurring.id, { retiredAt: new Date() });
+  });
 });

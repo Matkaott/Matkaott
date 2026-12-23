@@ -122,6 +122,34 @@ web or worker process. Test records remain until the database is discarded.
 
 ## API v1
 
+### Simulated playback and encoding
+
+These routes require MATKA_ENV=development. After migrating and building, run
+`pnpm --filter @matka/web test:db` for HTTP tests against disposable PostgreSQL
+and `pnpm --filter @matka/web test:browser` for the Chromium device and checkout journeys.
+
+POST JSON to `/api/v1/playback/sessions` with `assetId` and the viewer cookie.
+The simulation requires a current access grant, an age-v1 declaration, a ready
+non-trailer asset, a published U-rated title available in India and current IN rights.
+A 201 returns an opaque token, generation and expiry. Send generation and token to
+`/api/v1/playback/heartbeat` before expiry and use the rotated token for subsequent
+heartbeats or `/api/v1/playback/stop`. The lease lasts at most 60 seconds and
+cannot outlive access, rights or the device session. A 409 on start identifies
+the active device. After confirmation, send its generation, the requested assetId
+and `confirmed: true` to `/api/v1/playback/transfer`. A stale generation cannot take over.
+
+POST simulated encoding events to `/api/v1/bunny/callbacks` with string fields
+`VideoLibraryId`, `VideoGuid`, `EventId` and numeric `Status`. Sign the exact body
+with HMAC-SHA256 using MATKA_TEST_BUNNY_SECRET and send the hex digest in
+X-BunnyStream-Signature. The test sets its own secret. The first terminal state
+wins and callbacks never change title publication. Real upload and provider
+reconciliation are pending.
+
+The playback simulation tests lease ownership only. Live delivery, provider-signed URLs, player integration
+and approval of age and territory policy remain outstanding.
+
+### Viewer and staff APIs
+
 Import the Zod schemas and inferred types from `@matka/contracts/v1` in
 clients and servers. Keep credentials and authorization decisions on the
 server. Route handlers use the server-only `apiError` helper. These responses

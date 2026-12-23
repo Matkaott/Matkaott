@@ -8,7 +8,7 @@
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
     "test:browser": "node --env-file=../../config/.env.development.example --test journey.test.mjs",
-    "test:db": "node --env-file=../../config/.env.development.example --test otp.test.mjs staff.test.mjs commerce.test.mjs workspace.test.mjs plans.test.mjs library.test.mjs",
+    "test:db": "node --env-file=../../config/.env.development.example --test otp.test.mjs staff.test.mjs commerce.test.mjs workspace.test.mjs plans.test.mjs library.test.mjs playback.test.mjs bunny.test.mjs",
     "test": "node --conditions=react-server --test api.test.mjs && node --env-file=../../config/.env.development.example --test smoke.test.mjs discovery.test.mjs availability.test.mjs"
   },
   "dependencies": {

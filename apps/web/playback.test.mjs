@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { createHash, randomBytes, randomInt } from "node:crypto";
+import { test } from "node:test";
+import { fixtureDb as db } from "../../packages/database/fixtures.mjs";
+import { webServer } from "./test-server.mjs";
+
+test("protected playback checks eligibility and serializes competing devices", async (t) => {
+  const base = await webServer(t);
+  const past = new Date(Date.now() - 60000);
+  const future = new Date(Date.now() + 60000);
+  const devices = [0, 1].map(() => randomBytes(32).toString("base64url"));
+  const account = await db.account.create({
+    data: {
+      phone: `+91${randomInt(9000000000, 9999999999)}`,
+      sessions: { create: devices.map(token => ({
+        tokenDigest: createHash("sha256").update(token).digest("hex"),
+        deviceLabel: "Chrome", expiresAt: future,
+      })) },
+    },
+  });
+  const accountId = account.id;
+  const title = await db.title.create({
+    data: {
+      name: "Playback test", format: "MOVIE", rating: "U", state: "PUBLISHED", indiaAvailable: true,
+      assets: { create: { state: "READY" } },
+      rights: { create: { territory: "IN", startsAt: past, endsAt: future } },
+    },
+    include: { assets: true, rights: true },
+  });
+  const start = { assetId: title.assets[0].id };
+  async function post(device, action = "sessions", body = start) {
+    const result = await fetch(`${base}/api/v1/playback/${action}`, {
+      method: "POST", body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json", ...(device ? { cookie: `__Host-matka=${device}` } : {}) },
+    });
+    assert.equal(result.headers.get("cache-control"), "no-store");
+    return { status: result.status, ...await result.json() };
+  }
+  const [a, b] = devices;
+  assert.equal((await post(a)).status, 403);
+  const grant = await db.accessGrant.create({
+    data: { accountId, reason: "MANUAL", startsAt: past, endsAt: future },
+  });
+  assert.equal((await post(a)).status, 403);
+  await db.ageDeclaration.create({ data: { accountId, copyVersion: "age-v1" } });
+  assert.equal((await post(null)).status, 403);
+  const setAsset = state => db.playableAsset.update({ where: { id: start.assetId }, data: { state } });
+  await setAsset("PROCESSING");
+  assert.equal((await post(a)).status, 403);
+  await setAsset("READY");
+  const changeTitle = data => db.title.update({ where: { id: title.id }, data });
+  await changeTitle({ rating: "A" });
+  assert.equal((await post(a)).status, 403);
+  await changeTitle({ rating: "U", state: "DRAFT" });
+  assert.equal((await post(a)).status, 403);
+  await changeTitle({ state: "PUBLISHED" });
+  const rights = data => db.titleRight.update({ where: { id: title.rights[0].id }, data });
+  await rights({ endsAt: new Date() });
+  assert.equal((await post(a)).status, 403);
+  await rights({ startsAt: future, endsAt: null });
+  assert.equal((await post(a)).status, 403);
+  await rights({ startsAt: past, endsAt: future });
+  const access = endsAt => db.accessGrant.update({ where: { id: grant.id }, data: { endsAt } });
+  await access(new Date());
+  assert.equal((await post(a)).status, 403);
+  await access(future);
+  const results = await Promise.all(devices.map(d => post(d)));
+  assert.deepEqual(results.map(r => r.status).sort(), [201, 409]);
+  const i = results.findIndex(r => r.status === 201);
+  const owner = devices[i], other = devices[1-i];
+  const { generation, token, expiresAt } = results[i];
+  assert.ok(token && new Date(expiresAt) <= future);
+  assert.equal(results[1-i].generation, generation);
+  assert.equal(results[1-i].token, undefined);
+  const lease = { generation, token };
+  assert.equal((await post(other, "heartbeat", lease)).status, 409);
+  const renewed = await post(owner, "heartbeat", lease);
+  assert.equal(renewed.status, 200);
+  assert.notEqual(renewed.token, token);
+  assert.equal(renewed.generation, generation);
+  assert.equal((await post(other)).status, 409);
+  assert.equal((await post(owner, "stop", lease)).status, 409);
+  const transfer = { ...start, generation, confirmed: true };
+  assert.equal((await post(other, "transfer", { ...transfer, confirmed: false })).status, 400);
+  const moved = await post(other, "transfer", transfer);
+  assert.equal(moved.status, 201);
+  assert.equal((await post(owner, "transfer", transfer)).status, 409);
+  assert.equal((await post(owner, "stop", { generation, token: renewed.token })).status, 409);
+  const current = { generation: moved.generation, token: moved.token };
+  await access(new Date());
+  assert.equal((await post(other, "heartbeat", current)).status, 403);
+  await access(future);
+  await db.playbackLease.update({ where: { accountId }, data: { expiresAt: past } });
+  assert.equal((await post(other, "heartbeat", current)).status, 409);
+  const next = await post(b);
+  assert.equal(next.status, 201);
+  assert.equal((await post(b, "stop", { generation: next.generation, token: next.token })).status, 200);
+  assert.equal((await post(a)).status, 201);
+  await db.deviceSession.updateMany({ where: { accountId }, data: { revokedAt: new Date() } });
+  assert.equal((await post(a)).status, 403);
+});
