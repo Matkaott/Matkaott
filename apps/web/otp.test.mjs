@@ -20,10 +20,12 @@ test("simultaneous requests share a cooldown and resends supersede old codes", a
   const local = `98765${Math.floor(10000 + Math.random() * 90000)}`;
   const phone = `+91${local}`;
   assert.equal(await db.loginChallenge.count({ where: { phone } }), 0);
-  t.after(async () => {
-    await db.loginChallenge.deleteMany({ where: { phone } });
-    await db.$disconnect();
-  });
+  t.after(() => db.$disconnect());
+  const prior = {
+    phone, createdAt: new Date(Date.now() - 60000), retryAt: new Date(Date.now() - 30000),
+    expiresAt: new Date(Date.now() + 240000), codeDigest: "test-digest",
+  };
+  const previous = await db.loginChallenge.create({ data: prior });
   process.env.MATKA_MOCK_OTP = "123456";
   const responses = await Promise.all([challenge(phone), challenge(local)]);
   const [ok, limited] = responses.sort((a, b) => a.status - b.status);
@@ -39,13 +41,9 @@ test("simultaneous requests share a cooldown and resends supersede old codes", a
   assert.equal(row.phone, phone);
   assert.notEqual(row.codeDigest, process.env.MATKA_MOCK_OTP);
   assert.equal(row.expiresAt - row.createdAt, 300000);
-  for (let i = 1; i <= 3; i++) {
-    await db.loginChallenge.updateMany({
-      where: { phone, consumedAt: null },
-      data: { createdAt: new Date(Date.now() - 40000), retryAt: new Date(Date.now() - 10000) },
-    });
-    const response = await challenge(phone);
-    assert.equal(response.status, i === 3 ? 429 : 201);
-  }
-  assert.ok((await db.loginChallenge.findUniqueOrThrow({ where })).consumedAt);
+  assert.ok((await db.loginChallenge.findUniqueOrThrow({ where: { id: previous.id } })).consumedAt);
+  await db.loginChallenge.create({ data: { ...prior, createdAt: new Date(Date.now() - 120000) } });
+  const capped = await challenge(phone);
+  assert.equal(capped.status, 429);
+  assert.ok(Number(capped.headers.get("retry-after")) > 30);
 });

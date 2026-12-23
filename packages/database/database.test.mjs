@@ -19,11 +19,17 @@ test("one shared profile, unique canonical phone and revocable sessions", async 
   const challenge = await db.loginChallenge.create({
     data: { phone, codeDigest: randomUUID(), expiresAt, retryAt: new Date(Date.now() + 30000) },
   });
-  t.after(() => db.loginChallenge.delete({ where: { id: challenge.id } }));
+  for (const data of [{ codeDigest: "changed" }, { expiresAt: new Date(Date.now() + 600000) }]) {
+    await assert.rejects(db.loginChallenge.update({ where: { id: challenge.id }, data }), /permission denied/i);
+  }
+  await assert.rejects(db.loginChallenge.delete({ where: { id: challenge.id } }), /permission denied/i);
   assert.equal(challenge.attempts, 0);
   assert.equal(challenge.consumedAt, null);
   const data = { accountId, tokenDigest: randomUUID(), deviceLabel: "Phone", expiresAt };
   const session = await db.deviceSession.create({ data });
+  await assert.rejects(db.deviceSession.update({
+    where: { id: session.id }, data: { tokenDigest: randomUUID() },
+  }), /permission denied/i);
   await assert.rejects(db.deviceSession.create({ data }), { code: "P2002" });
   await db.deviceSession.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
   assert.equal(await db.deviceSession.count({ where: { accountId, revokedAt: null } }), 0);

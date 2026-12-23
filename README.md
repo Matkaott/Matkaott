@@ -52,7 +52,7 @@ after building, start a fresh shell with MATKA_ENV unset and run
 `node --env-file=config/.env.staging.example apps/worker/dist/index.js`.
 Existing process variables override Node env files.
 
-The web and worker scaffolds do not connect to PostgreSQL yet. Keep local values in ignored
+The OTP endpoint and job processor use DATABASE_URL. Keep local values in ignored
 .env.local files and inject deployed credentials from the target's secret
 store at runtime. Never put secrets in examples, NEXT_PUBLIC_* variables,
 startup events, build inputs or shared repository variables. Rotate any
@@ -126,7 +126,8 @@ use `Cache-Control: no-store`.
   Allow 30 seconds between requests and three per number per rolling
   15 minutes. Run `pnpm --filter @matka/web test:db` after building with
   a migrated disposable database available at test time. Verification
-  and session issuance are tracked in #28.
+  and session issuance are tracked in #28. Test challenges remain in the
+  disposable database until it is discarded.
 - `GET /api/v1/plans?limit=20&offset=0` returns `items` and a `page` with
   limit, offset and nextOffset. Pass nextOffset as offset until it is null.
   Defaults are 20 and 0. Supply each parameter once using unsigned decimal
