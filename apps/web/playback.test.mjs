@@ -91,7 +91,9 @@ test("protected playback checks eligibility and serializes competing devices", a
   assert.equal((await post(other, "heartbeat", current)).status, 403);
   await access(future);
   await db.playbackLease.update({ where: { accountId }, data: { expiresAt: past } });
-  assert.equal((await post(other, "heartbeat", current)).status, 409);
+  assert.deepEqual(await post(other, "heartbeat", current), {
+    status: 409, error: { code: "LEASE_EXPIRED" },
+  });
   const next = await post(b);
   assert.equal(next.status, 201);
   assert.equal((await post(b, "stop", { generation: next.generation, token: next.token })).status, 200);

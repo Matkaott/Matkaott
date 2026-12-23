@@ -1,19 +1,10 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@matka/database";
-import { z } from "zod";
+import { playbackCommand } from "@matka/contracts/v1";
 import { paidThrough } from "../commerce";
 import { apiError } from "../errors";
 import { cookieDigest, newToken, sessionCookie, tokenDigest } from "../viewer";
-
-const asset = { assetId: z.uuid() };
-const current = { generation: z.uuid(), token: z.string().regex(/^[\w-]{43}$/) };
-const command = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("sessions"), ...asset }),
-  z.strictObject({ action: z.literal("transfer"), ...asset, generation: z.uuid(), confirmed: z.literal(true) }),
-  z.strictObject({ action: z.literal("heartbeat"), ...current }),
-  z.strictObject({ action: z.literal("stop"), ...current }),
-]);
 
 const denied = () => apiError({ code: "FORBIDDEN" });
 function reply(body: unknown, status = 200) {
@@ -25,7 +16,7 @@ export async function playback(request: Request, action: string) {
   if (process.env.MATKA_ENV !== "development" || !digest) return denied();
   const body = /^application\/json(?:;|$)/i.test(request.headers.get("content-type") ?? "")
     ? await request.json().catch(() => null) : null;
-  const input = command.safeParse(body && { ...body, action });
+  const input = playbackCommand.safeParse(body && { ...body, action });
   if (!input.success) return apiError({ code: "INVALID_REQUEST" });
   const op = input.data;
   try {
@@ -49,9 +40,9 @@ export async function playback(request: Request, action: string) {
         where, include: { session: { select: { deviceLabel: true, revokedAt: true, expiresAt: true } } },
       });
       const active = lease && lease.expiresAt > now && !lease.session.revokedAt && lease.session.expiresAt > now;
-      const conflict = () => reply(active
-        ? { generation: lease.generation, deviceLabel: lease.session.deviceLabel }
-        : { error: "LEASE_EXPIRED" }, 409);
+      const conflict = () => active
+        ? reply({ generation: lease.generation, deviceLabel: lease.session.deviceLabel }, 409)
+        : apiError({ code: "LEASE_EXPIRED" });
       let assetId: string;
       let generation: string;
       if ("token" in op) {

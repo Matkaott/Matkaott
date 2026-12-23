@@ -4,6 +4,7 @@ import { type ApiError, errorResponse } from "@matka/contracts/v1";
 const status = {
   INVALID_REQUEST: 400,
   FORBIDDEN: 403,
+  LEASE_EXPIRED: 409,
   INTERNAL_ERROR: 500,
   RATE_LIMITED: 429,
   UNAVAILABLE: 503,

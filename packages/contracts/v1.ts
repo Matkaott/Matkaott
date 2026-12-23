@@ -29,6 +29,15 @@ export const admissionResponse = z.union([
   }),
 ]);
 
+const asset = { assetId: z.uuid() };
+const current = { generation: z.uuid(), token: z.string().regex(/^[\w-]{43}$/) };
+export const playbackCommand = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("sessions"), ...asset }),
+  z.strictObject({ action: z.literal("transfer"), ...asset, generation: z.uuid(), confirmed: z.literal(true) }),
+  z.strictObject({ action: z.literal("heartbeat"), ...current }),
+  z.strictObject({ action: z.literal("stop"), ...current }),
+]);
+
 const decimal = z.string().regex(/^(0|[1-9][0-9]*)$/).transform(Number);
 
 const limit = z.int().min(1).max(100);
@@ -65,7 +74,7 @@ export type PlansResponse = z.infer<typeof plansResponse>;
 
 export const errorResponse = z.strictObject({
   error: z.union([
-    z.strictObject({ code: z.enum(["INVALID_REQUEST", "FORBIDDEN", "INTERNAL_ERROR"]) }),
+    z.strictObject({ code: z.enum(["INVALID_REQUEST", "FORBIDDEN", "INTERNAL_ERROR", "LEASE_EXPIRED"]) }),
     z.strictObject({
       code: z.enum(["RATE_LIMITED", "UNAVAILABLE"]),
       retryAfterSeconds: z.int().positive(),
