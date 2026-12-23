@@ -7,7 +7,7 @@ import Subscribers from "../Subscribers";
 import Access from "../Access";
 import "./workspace.css";
 
-type Staff = { name: string; theme: "light" | "dark"; permissions: string[] };
+type Staff = { development: boolean; name: string; theme: "light" | "dark"; permissions: string[] };
 const tabs = [
   ["Library", "catalogue.read", "▤"],
   ["Homepage", "homepage.edit", "▦"],
@@ -71,6 +71,11 @@ export default function Workspace() {
       setBusy(false);
     }
   }
+  useEffect(() => {
+    const sync = () => select(location.hash.slice(1));
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
   const permitted = tabs.filter(([, key]) => staff?.permissions.includes(key));
   const active = permitted.find(([, key]) => key === tab) ?? permitted[0];
   async function action(path: string, body: object) {
@@ -139,16 +144,31 @@ export default function Workspace() {
         </div>
       ) : (
         <>
+          <button
+            type="button"
+            className="skip-work"
+            onClick={() => {
+              document.getElementById("workspace-content")?.focus();
+            }}
+          >
+            Skip to content
+          </button>
           <aside>
             <div className="wordmark">
               <b className="brand">
                 MATKA <sup>OTT</sup>
               </b>
-              <button type="button" aria-label="Toggle navigation" onClick={() => setCompact(!compact)}>
+              <button
+                type="button"
+                aria-label="Compact navigation"
+                aria-pressed={compact}
+                aria-controls="staff-navigation"
+                onClick={() => setCompact(!compact)}
+              >
                 ☰
               </button>
             </div>
-            <nav aria-label="Staff workspace">
+            <nav id="staff-navigation" aria-label="Staff workspace">
               {permitted.map(([name, key, icon]) => (
                 <button
                   type="button"
@@ -159,6 +179,7 @@ export default function Workspace() {
                   onClick={() => {
                     select(key);
                     location.hash = key;
+                    document.getElementById("workspace-content")?.focus();
                   }}
                 >
                   <span aria-hidden>{icon}</span>
@@ -180,7 +201,16 @@ export default function Workspace() {
                 Sign out
               </button>
             </header>
-            <div className="workarea">
+            <div id="workspace-content" tabIndex={-1} className="workarea">
+              <button
+                className="skip-work"
+                type="button"
+                onClick={() =>
+                  document.querySelector<HTMLButtonElement>('nav [aria-current="page"]')?.focus()
+                }
+              >
+                Return to navigation
+              </button>
               {error && <p role="alert">{error}</p>}
               {!active ? (
                 <p>No tools are assigned to this account.</p>
@@ -188,7 +218,7 @@ export default function Workspace() {
                 <>
                   {!["Library", "Plans"].includes(active[0]) && <h1>{active[0]}</h1>}
                   {active[0] === "Homepage" ? (
-                    <Homepage />
+                    <Homepage development={staff.development} />
                   ) : active[0] === "Plans" ? (
                     <Plans />
                   ) : active[0] === "Library" ? (

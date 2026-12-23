@@ -15,16 +15,23 @@ type Title = {
   rating?: string | null;
   genres?: string[];
   languages?: string[];
+  descriptors?: string[];
+  indiaAvailable?: boolean;
+  assets?: LibraryAsset[];
+  trailers?: LibraryTrailer[];
   seasons?: Array<{
     id: string;
     number: number;
     name?: string | null;
-    episodes?: Array<{ id: string; number: number; name?: string | null }>;
+    episodes?: Array<{ id: string; number: number; name?: string | null; assets?: LibraryAsset[] }>;
   }>;
   artworks?: Array<{
     id: string;
     altText: string;
-    crops: Array<{ kind: string; url: string }>;
+    originalUrl: string;
+    width: number;
+    height: number;
+    crops: Array<{ kind: string; url: string; altText: string; width: number; height: number }>;
   }>;
   _count?: {
     seasons: number;
@@ -33,6 +40,91 @@ type Title = {
     artworks: number;
   };
 };
+
+type LibraryAsset = {
+  id: string;
+  state: string;
+  providerLibraryId?: string | null;
+  providerVideoId?: string | null;
+  captions?: Record<string, string> | null;
+  durationSeconds?: number | null;
+  updatedAt?: string;
+};
+
+type LibraryTrailer = {
+  id: string;
+  approvedForPreview: boolean;
+  asset: LibraryAsset;
+};
+
+const cropLabel = (kind: string) =>
+  ({
+    POSTER: "Poster",
+    LANDSCAPE: "Landscape",
+    HERO_MOBILE: "Mobile hero",
+    SQUARE: "Cast / circular",
+  })[kind] ?? kind;
+
+const captionText = (captions?: Record<string, string> | null) =>
+  Object.entries(captions ?? {})
+    .map(([locale, source]) => `${locale}=${source}`)
+    .join("\n");
+
+function parseCaptionText(value: string) {
+  const captions: Record<string, string> = {};
+  for (const line of value.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const separator = trimmed.indexOf("=");
+    if (separator < 1 || separator === trimmed.length - 1) return null;
+    const locale = trimmed.slice(0, separator).trim();
+    const source = trimmed.slice(separator + 1).trim();
+    if (!locale || !source) return null;
+    captions[locale] = source;
+  }
+  return captions;
+}
+
+function CaptionsEditor({ asset, onMessage }: { asset: LibraryAsset; onMessage: (message: string) => void }) {
+  const [draft, setDraft] = useState(() => captionText(asset.captions));
+  useEffect(() => {
+    setDraft(captionText(asset.captions));
+  }, [asset.captions]);
+
+  async function save() {
+    const captions = parseCaptionText(draft);
+    if (!captions) {
+      onMessage("Use one locale=caption source per line.");
+      return;
+    }
+    const result = await fetch(`/api/v1/admin/library/assets/${asset.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ captions }),
+    });
+    onMessage(result.ok ? "Captions saved." : "Captions could not be saved for this asset.");
+  }
+
+  return (
+    <div className={styles.captionEditor}>
+      <label>
+        Captions (locale=source, one per line)
+        <textarea
+          aria-label={`Captions for ${asset.providerVideoId || "asset"}`}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder="en=https://cdn.example/subtitles/en.vtt"
+          rows={2}
+          disabled={asset.state === "READY"}
+        />
+      </label>
+      <button type="button" onClick={() => void save()} disabled={asset.state === "READY"}>
+        Save captions
+      </button>
+      {asset.state === "READY" && <small>Captions are locked after processing is ready.</small>}
+    </div>
+  );
+}
 
 const formatLabel = (format: Title["format"]) =>
   ({ SERIES: "Series", MOVIE: "Movie", SHORT_FILM: "Short film" })[format];
@@ -46,6 +138,8 @@ export default function Library({ editable }: { editable: boolean }) {
   const [message, setMessage] = useState("");
   const [genres, setGenres] = useState("");
   const [languages, setLanguages] = useState("");
+  const [descriptors, setDescriptors] = useState("");
+  const [indiaAvailable, setIndiaAvailable] = useState(false);
   const [seasonName, setSeasonName] = useState("");
   const [episodeName, setEpisodeName] = useState("");
   const [trailerVideo, setTrailerVideo] = useState("");
@@ -74,6 +168,8 @@ export default function Library({ editable }: { editable: boolean }) {
     setSynopsis(detail.synopsis || "");
     setGenres(detail.genres?.join(", ") || "");
     setLanguages(detail.languages?.join(", ") || "");
+    setDescriptors(detail.descriptors?.join(", ") || "");
+    setIndiaAvailable(detail.indiaAvailable ?? false);
   }
 
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -142,6 +238,11 @@ export default function Library({ editable }: { editable: boolean }) {
           .split(",")
           .map((item) => item.trim())
           .filter(Boolean),
+        descriptors: descriptors
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean),
+        indiaAvailable,
       }),
     });
     setMessage(result.ok ? "Metadata updated." : "Metadata update failed.");
@@ -178,6 +279,41 @@ export default function Library({ editable }: { editable: boolean }) {
     if (result.ok) await selectTitle(selected);
   }
 
+  function videoLink(title: Title, episodeId?: string) {
+    const path = episodeId ? `episodes/${episodeId}` : title.id;
+    return (
+      <form
+        className={styles.inlineForm}
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const form = event.currentTarget;
+          const r = await fetch(`/api/v1/admin/library/${path}/assets`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              providerLibraryId: "development",
+              providerVideoId: new FormData(form).get("video"),
+            }),
+          });
+          if (!r.ok) return setMessage("Could not link video.");
+          form.reset();
+          setMessage("Video reference saved. Processing is pending.");
+          await selectTitle(title);
+        }}
+      >
+        <input
+          required
+          name="video"
+          placeholder="Video ID"
+          aria-label={episodeId ? "Episode video ID" : "Title video ID"}
+        />
+        <button type="submit">Link video</button>
+      </form>
+    );
+  }
+  const titleAssets =
+    selected?.assets?.filter((a) => !selected.trailers?.some((t) => t.asset.id === a.id)) ?? [];
+
   async function addTrailer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected) return;
@@ -193,6 +329,24 @@ export default function Library({ editable }: { editable: boolean }) {
       result.ok ? "Trailer draft added; approve only after processing." : "Trailer could not be added.",
     );
     setTrailerVideo("");
+    if (result.ok) await selectTitle(selected);
+  }
+
+  async function setTrailerApproval(trailer: LibraryTrailer, approvedForPreview: boolean) {
+    if (!selected) return;
+    const result = await fetch(`/api/v1/admin/library/trailers/${trailer.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ approvedForPreview }),
+    });
+    setMessage(
+      result.ok
+        ? approvedForPreview
+          ? "Trailer approved for general-audience preview."
+          : "Trailer preview approval removed."
+        : "Trailer approval requires a ready title and processed asset.",
+    );
+    if (result.ok) await selectTitle(selected);
   }
 
   return (
@@ -266,6 +420,10 @@ export default function Library({ editable }: { editable: boolean }) {
                     setSelected(null);
                     setName("");
                     setSynopsis("");
+                    setGenres("");
+                    setLanguages("");
+                    setDescriptors("");
+                    setIndiaAvailable(false);
                   }}
                 >
                   New draft
@@ -368,6 +526,22 @@ export default function Library({ editable }: { editable: boolean }) {
                       placeholder="Hindi, English"
                     />
                   </label>
+                  <label>
+                    Descriptors (comma separated)
+                    <input
+                      value={descriptors}
+                      onChange={(event) => setDescriptors(event.target.value)}
+                      placeholder="Family, Hopeful"
+                    />
+                  </label>
+                  <label className={styles.checkboxLabel}>
+                    <input
+                      type="checkbox"
+                      checked={indiaAvailable}
+                      onChange={(event) => setIndiaAvailable(event.target.checked)}
+                    />
+                    Available in India
+                  </label>
                   <button className={styles.secondary} type="submit">
                     Update metadata
                   </button>
@@ -400,32 +574,10 @@ export default function Library({ editable }: { editable: boolean }) {
                                   Move up
                                 </button>
                               )}
-                              <form
-                                onSubmit={async (e) => {
-                                  e.preventDefault();
-                                  const form = new FormData(e.currentTarget);
-                                  const r = await fetch(
-                                    `/api/v1/admin/library/episodes/${episode.id}/assets`,
-                                    {
-                                      method: "POST",
-                                      headers: { "Content-Type": "application/json" },
-                                      body: JSON.stringify({
-                                        providerLibraryId: "development",
-                                        providerVideoId: form.get("video"),
-                                      }),
-                                    },
-                                  );
-                                  setMessage(r.ok ? "Video linked for processing." : "Could not link video.");
-                                }}
-                              >
-                                <input
-                                  required
-                                  name="video"
-                                  placeholder="Video ID"
-                                  aria-label="Episode video ID"
-                                />
-                                <button type="submit">Link video</button>
-                              </form>
+                              {videoLink(selected, episode.id)}
+                              {episode.assets?.map((asset) => (
+                                <CaptionsEditor key={asset.id} asset={asset} onMessage={setMessage} />
+                              ))}
                             </li>
                           ))}
                         </ul>
@@ -456,6 +608,15 @@ export default function Library({ editable }: { editable: boolean }) {
                     </form>
                   </div>
                 )}
+                {selected.format !== "SERIES" && videoLink(selected)}
+                {titleAssets.length ? (
+                  <div className={styles.detailBlock}>
+                    <h2>Title video captions</h2>
+                    {titleAssets.map((asset) => (
+                      <CaptionsEditor key={asset.id} asset={asset} onMessage={setMessage} />
+                    ))}
+                  </div>
+                ) : null}
                 <div className={styles.detailBlock}>
                   <h2>General-audience trailer</h2>
                   <form className={styles.inlineForm} onSubmit={addTrailer}>
@@ -468,6 +629,34 @@ export default function Library({ editable }: { editable: boolean }) {
                     />
                     <button type="submit">Add trailer draft</button>
                   </form>
+                  {selected.trailers?.map((trailer) => {
+                    const ready =
+                      trailer.asset.state === "READY" &&
+                      Boolean(trailer.asset.providerLibraryId && trailer.asset.providerVideoId) &&
+                      (selected.state === "READY" || selected.state === "PUBLISHED");
+                    return (
+                      <div className={styles.trailerRow} key={trailer.id}>
+                        <div>
+                          <strong>{trailer.asset.providerVideoId || "Trailer draft"}</strong>
+                          <small>
+                            Asset: {trailer.asset.state} ·{" "}
+                            {trailer.approvedForPreview ? "Approved" : "Not approved"}
+                          </small>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!ready && !trailer.approvedForPreview}
+                          onClick={() => void setTrailerApproval(trailer, !trailer.approvedForPreview)}
+                        >
+                          {trailer.approvedForPreview ? "Remove approval" : "Approve for preview"}
+                        </button>
+                        {!ready && !trailer.approvedForPreview && (
+                          <small>Requires a processed asset and a READY or PUBLISHED title.</small>
+                        )}
+                        <CaptionsEditor asset={trailer.asset} onMessage={setMessage} />
+                      </div>
+                    );
+                  })}
                 </div>
                 <h2>Artwork for {selected.name}</h2>
                 <form className={styles.form} onSubmit={upload}>
@@ -490,16 +679,31 @@ export default function Library({ editable }: { editable: boolean }) {
                 </form>
                 {selected.artworks?.map((artwork) => (
                   <div className={styles.cropGrid} key={artwork.id}>
-                    <span>{artwork.altText}</span>
-                    {artwork.crops.map((crop) => (
+                    <span className={styles.artworkAlt}>{artwork.altText}</span>
+                    <figure className={styles.cropPreview}>
                       <Image
                         unoptimized
-                        key={crop.kind}
-                        src={crop.url}
+                        src={artwork.originalUrl}
                         alt={artwork.altText}
-                        width={120}
-                        height={120}
+                        width={artwork.width}
+                        height={artwork.height}
                       />
+                      <figcaption>Original</figcaption>
+                    </figure>
+                    {artwork.crops.map((crop) => (
+                      <figure
+                        className={`${styles.cropPreview} ${crop.kind === "SQUARE" ? styles.castCrop : ""}`}
+                        key={crop.kind}
+                      >
+                        <Image
+                          unoptimized
+                          src={crop.url}
+                          alt={crop.altText || artwork.altText}
+                          width={crop.width}
+                          height={crop.height}
+                        />
+                        <figcaption>{cropLabel(crop.kind)}</figcaption>
+                      </figure>
                     ))}
                   </div>
                 ))}

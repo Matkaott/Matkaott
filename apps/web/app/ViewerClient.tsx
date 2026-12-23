@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./viewer.css";
+import Discovery from "./Discovery";
 
 type Stage = "login" | "otp" | "replace" | "plans" | "checkout" | "pending" | "failed" | "receipt" | "home";
 type Device = { id: string; label: string; signedInAt: string; lastSeenAt?: string; current?: boolean };
@@ -223,6 +224,11 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
     };
   }, [stage, orderId, pollOrder]);
 
+  useEffect(() => {
+    if (stage === "otp") document.getElementById("otp")?.focus();
+    if (stage === "login" && phone.length) document.getElementById("phone")?.focus();
+  }, [stage, phone.length]);
+
   async function sendOtp(event: React.FormEvent) {
     event.preventDefault();
     const digits = phone.replace(/\D/g, "");
@@ -241,6 +247,7 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
       setError(apiMessage(result.status, result.data));
       return;
     }
+    setNotice("");
     setChallengeId(result.data.challengeId);
     setRetryIn(result.data.retryAfterSeconds ?? 30);
     setOtp("");
@@ -287,6 +294,7 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
     setRetryIn(result.data.retryAfterSeconds ?? 30);
     setOtp("");
     setNotice("A new code is on its way.");
+    document.getElementById("otp")?.focus();
   }
   async function replaceDevice() {
     if (!removeId) return;
@@ -326,7 +334,12 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
     const quoteResponse = await requestJson<
       { quoteId?: string; amountMinor?: number; currency?: string } & ErrorPayload
     >("/api/v1/quotes", { method: "POST", body: JSON.stringify({ offerId: selected.offerVersion }) });
-    if (!quoteResponse.ok || !quoteResponse.data.quoteId) {
+    if (
+      !quoteResponse.ok ||
+      !quoteResponse.data.quoteId ||
+      quoteResponse.data.amountMinor !== selected.amountMinor ||
+      quoteResponse.data.currency !== selected.currency
+    ) {
       setBusy(false);
       setStage("plans");
       setAgeConfirmed(false);
@@ -361,6 +374,12 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
     });
     setBusy(false);
     if (!orderResponse.ok) {
+      if (orderResponse.status === 400) {
+        setAgeConfirmed(false);
+        setStage("plans");
+        setError("Your offer may have changed. Review the latest price and confirm again.");
+        return;
+      }
       setError(apiMessage(orderResponse.status, orderResponse.data as ErrorPayload));
       return;
     }
@@ -399,7 +418,7 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
     setOtp("");
     setNotice("");
   }
-  const phoneLabel = `+91 ${phone.replace(/\D/g, "") || "••••••••••"}`;
+  const phoneLabel = `+91 ••••••${phone.slice(-4)}`;
 
   const viewerClass = isDevelopment ? "matkaViewer matkaDevelopment" : "matkaViewer";
   if (stage === "login" || stage === "otp" || stage === "replace")
@@ -426,6 +445,7 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
                   <span>+91</span>
                   <input
                     id="phone"
+                    readOnly={busy}
                     inputMode="numeric"
                     autoComplete="tel-national"
                     maxLength={10}
@@ -464,6 +484,7 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
             <section className="matkaAuthCard">
               <button
                 className="matkaBack"
+                disabled={busy}
                 type="button"
                 onClick={() => {
                   setStage("login");
@@ -509,6 +530,7 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
                 </button>
                 <span>·</span>
                 <button
+                  disabled={busy}
                   type="button"
                   onClick={() => {
                     setStage("login");
@@ -858,134 +880,76 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
       </div>
     );
 
-  return (
-    <div className={`${viewerClass} matkaHome`}>
-      <header className="matkaHomebar">
-        <Logo />
-        <div className="matkaHomeActions">
-          <button
-            className="matkaTextButton"
-            type="button"
-            onClick={() => document.getElementById("matka-devices")?.scrollIntoView({ behavior: "smooth" })}
-          >
-            Manage devices
-          </button>
-          <button
-            className="matkaAvatar"
-            type="button"
-            onClick={() => document.getElementById("matka-devices")?.scrollIntoView({ behavior: "smooth" })}
-            aria-label="Manage devices"
-          >
-            {phone.replace(/\D/g, "").slice(-2) || "M"}
-          </button>
-        </div>
-      </header>
-      <main>
-        <section className="matkaHero">
-          <div className="matkaHeroCopy">
-            <p className="matkaKicker">Now showing on Matka</p>
-            <h2>
-              Stay a little
-              <br />
-              <em>longer.</em>
-            </h2>
-            <p>Stories for the hours when the world gets quiet.</p>
-            <div className="matkaHeroActions">
-              <Button
-                className="matkaPrimary"
-                onClick={() => document.getElementById("matka-picks")?.scrollIntoView({ behavior: "smooth" })}
-              >
-                Browse picks <Icon kind="arrow" />
-              </Button>
-            </div>
-          </div>
-        </section>
-        <section id="matka-picks" className="matkaShelf">
-          <div className="matkaShelfHeading">
-            <div>
-              <p className="matkaKicker">Made for tonight</p>
-              <h3>Editorial picks</h3>
-            </div>
-          </div>
-          <div className="matkaPosterRail">
-            {["Raat Rani", "The Last Train", "Baarish", "Aakhri Daav", "Mirage"].map((title, index) => (
-              <div className="matkaPosterCard" key={title}>
-                <span style={{ backgroundPosition: `${(index % 6) * 20}% ${index > 4 ? "100%" : "0%"}` }} />
-                <strong>{title}</strong>
-                <small>{index % 2 ? "Film" : "Series"} · 18+</small>
-              </div>
-            ))}
-          </div>
-        </section>
-        <section className="matkaAccessPanel">
-          <div>
-            <p className="matkaKicker">Your access</p>
-            <h3>Two devices, one account.</h3>
-            <p>
-              {session?.paidThrough
-                ? `Active through ${new Date(session.paidThrough).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.`
-                : "Your access is active."}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="matkaGlass"
-            onClick={() => document.getElementById("matka-devices")?.scrollIntoView({ behavior: "smooth" })}
-          >
-            Manage access
-          </button>
-        </section>
-        <section id="matka-devices" className="matkaDevicesPanel">
-          <div className="matkaShelfHeading">
-            <div>
-              <p className="matkaKicker">Signed-in devices</p>
-              <h3>Manage your devices</h3>
-            </div>
-            <span className="matkaDeviceCount">{devices.length}/2 devices</span>
-          </div>
-          <p className="matkaPanelIntro">
-            Remove a device if you no longer recognize it or need room for a new one.
+  const account = (
+    <>
+      <section className="matkaAccessPanel">
+        <div>
+          <p className="matkaKicker">Your access</p>
+          <h3>Two devices, one account.</h3>
+          <p>
+            {session?.paidThrough
+              ? `Active through ${new Date(session.paidThrough).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.`
+              : "Your access is active."}
           </p>
-          <div className="matkaDeviceList">
-            {devices.length === 0 && <p className="matkaPanelIntro">No device details are available yet.</p>}
-            {devices.map((device) => (
-              <div className="matkaHomeDevice" key={device.id}>
-                <span className="matkaDeviceGlyph">
-                  <Icon kind="device" />
-                </span>
-                <span>
-                  <strong>{device.label}</strong>
-                  <small>
-                    {device.current ? "This device · " : "Last active · "}
-                    {new Date(device.lastSeenAt ?? device.signedInAt).toLocaleString("en-IN", {
-                      hour: "numeric",
-                      minute: "2-digit",
-                      day: "numeric",
-                      month: "short",
-                    })}
-                  </small>
-                </span>
-                {device.current ? (
-                  <span className="matkaCurrentTag">Current</span>
-                ) : removeId === device.id ? (
-                  <span className="matkaConfirmButtons">
-                    <Button className="matkaDanger" onClick={removeDevice} disabled={busy}>
-                      Remove
-                    </Button>
-                    <button type="button" className="matkaCancelButton" onClick={() => setRemoveId("")}>
-                      Cancel
-                    </button>
-                  </span>
-                ) : (
-                  <button type="button" className="matkaRemoveButton" onClick={() => setRemoveId(device.id)}>
-                    Remove
-                  </button>
-                )}
-              </div>
-            ))}
+        </div>
+        <button
+          type="button"
+          className="matkaGlass"
+          onClick={() => document.getElementById("matka-devices")?.scrollIntoView({ behavior: "smooth" })}
+        >
+          Manage access
+        </button>
+      </section>
+      <section id="matka-devices" className="matkaDevicesPanel">
+        <div className="matkaShelfHeading">
+          <div>
+            <p className="matkaKicker">Signed-in devices</p>
+            <h3>Manage your devices</h3>
           </div>
-        </section>
-      </main>
+          <span className="matkaDeviceCount">{devices.length}/2 devices</span>
+        </div>
+        <p className="matkaPanelIntro">
+          Remove a device if you no longer recognize it or need room for a new one.
+        </p>
+        <div className="matkaDeviceList">
+          {devices.length === 0 && <p className="matkaPanelIntro">No device details are available yet.</p>}
+          {devices.map((device) => (
+            <div className="matkaHomeDevice" key={device.id}>
+              <span className="matkaDeviceGlyph">
+                <Icon kind="device" />
+              </span>
+              <span>
+                <strong>{device.label}</strong>
+                <small>
+                  {device.current ? "This device · " : "Last active · "}
+                  {new Date(device.lastSeenAt ?? device.signedInAt).toLocaleString("en-IN", {
+                    hour: "numeric",
+                    minute: "2-digit",
+                    day: "numeric",
+                    month: "short",
+                  })}
+                </small>
+              </span>
+              {device.current ? (
+                <span className="matkaCurrentTag">Current</span>
+              ) : removeId === device.id ? (
+                <span className="matkaConfirmButtons">
+                  <Button className="matkaDanger" onClick={removeDevice} disabled={busy}>
+                    Remove
+                  </Button>
+                  <button type="button" className="matkaCancelButton" onClick={() => setRemoveId("")}>
+                    Cancel
+                  </button>
+                </span>
+              ) : (
+                <button type="button" className="matkaRemoveButton" onClick={() => setRemoveId(device.id)}>
+                  Remove
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
       {notice && (
         <div className="matkaToast" role="status">
           {notice}
@@ -1000,6 +964,11 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
           Sign out
         </button>
       </footer>
-    </div>
+    </>
+  );
+  return (
+    <main className={viewerClass}>
+      {isDevelopment ? <Discovery account={account} brand={<Logo />} /> : account}
+    </main>
   );
 }

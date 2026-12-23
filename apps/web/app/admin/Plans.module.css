@@ -119,12 +119,14 @@
   padding: 7px 10px;
 }
 .backdrop {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: rgb(14 22 32 / 0.48);
+  width: min(660px, 96vw);
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+.backdrop::backdrop {
+  background: rgb(14 22 32 / 0.6);
 }
 .dialog {
   display: grid;
@@ -182,6 +184,14 @@
 .proof {
   margin: 0;
   color: var(--muted);
+}
+.preview {
+  margin: 0;
+  border: 1px solid #f2c98a;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #fff8e9;
+  color: #704400;
 }
 .dialogActions {
   justify-content: flex-end;

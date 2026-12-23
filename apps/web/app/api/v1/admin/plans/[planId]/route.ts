@@ -1,5 +1,5 @@
 import "server-only";
-import { PlanError } from "../service";
+import { PlanError, StalePlanError } from "../service";
 import { z } from "zod";
 import { apiError } from "../../../errors";
 import { authorize } from "../../staff";
@@ -13,19 +13,23 @@ export async function PATCH(request: Request, context: { params: Promise<{ planI
   const { planId } = await context.params;
   if (!z.uuid().safeParse(planId).success) return invalid();
   const raw = await request.json().catch(() => null);
-  const parsed = z.object({ archived: z.boolean() }).safeParse(raw);
+  const parsed = z
+    .object({ archived: z.boolean(), version: z.int().nonnegative().optional() })
+    .safeParse(raw);
   if (!parsed.success) return invalid();
   try {
-    return Response.json(await setPlanState(auth.db, auth.staffId, planId, parsed.data.archived));
+    return Response.json(
+      await setPlanState(auth.db, auth.staffId, planId, parsed.data.archived, parsed.data.version),
+    );
   } catch (error) {
     return Response.json(
       {
         error: {
-          code: "INVALID_REQUEST",
+          code: error instanceof StalePlanError ? "STALE_VERSION" : "INVALID_REQUEST",
           message: error instanceof PlanError ? error.message : "Invalid state",
         },
       },
-      { status: 400 },
+      { status: error instanceof StalePlanError ? 409 : 400 },
     );
   }
 }

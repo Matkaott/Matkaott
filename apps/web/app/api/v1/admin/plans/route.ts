@@ -1,5 +1,5 @@
 import "server-only";
-import { PlanError } from "./service";
+import { PlanError, StalePlanError } from "./service";
 import { z } from "zod";
 import { apiError } from "../../errors";
 import { authorize } from "../staff";
@@ -56,11 +56,11 @@ export async function POST(request: Request) {
     return Response.json(
       {
         error: {
-          code: "INVALID_REQUEST",
+          code: error instanceof StalePlanError ? "STALE_VERSION" : "INVALID_REQUEST",
           message: error instanceof PlanError ? error.message : "Invalid plan",
         },
       },
-      { status: 400 },
+      { status: error instanceof StalePlanError ? 409 : 400 },
     );
   }
 }
@@ -77,11 +77,11 @@ export async function PATCH(request: Request) {
     return Response.json(
       {
         error: {
-          code: "INVALID_REQUEST",
+          code: error instanceof StalePlanError ? "STALE_VERSION" : "INVALID_REQUEST",
           message: error instanceof PlanError ? error.message : "Invalid plan",
         },
       },
-      { status: 400 },
+      { status: error instanceof StalePlanError ? 409 : 400 },
     );
   }
 }

@@ -220,3 +220,9 @@ leave job records in that database. CI discards the container after testing.
 Open `/admin` with a provisioned staff identity and MFA. Publishers can inspect the library. Editing requires `catalogue.write`; include `catalogue.read` for the library tab. Support starts with masked lookup and session revocation. Only Super Admin has subscriber editing, suspension, complimentary grants and extensions by default. Assign these permissions individually through Staff access as needed. Role changes invalidate affected sessions.
 
 Open `/` and sign in with the configured local OTP to review pricing. After placing an order, use the simulated notification described above from a separate test sender. The pending page polls for server confirmation. Send success false to test retry, or true to see the receipt. Prototype artwork is served only with `MATKA_ENV=development`. Homepage revisions are drafts, including scheduled revisions. Artwork crops stay in the database pending CDN configuration.
+
+### Discovery preview
+
+In development, open Home after simulated payment. The sample catalogue uses the twelve prototype posters. Search by title, genre or cast, filter by format and open a card to inspect its details. My List is local to the preview and resets on reload. No sample item starts playback or writes viewing history.
+
+In the staff Homepage editor, choose Preview draft to test unsaved rows at a local time, phone width or with a returning sample viewer. Manual filters accept comma-separated sample IDs 1–12 in poster order. Rankings and viewer activity are examples. No draft is published to viewers.

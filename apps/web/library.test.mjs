@@ -14,10 +14,14 @@ test("library drafts preserve ordering and require general-audience trailer appr
       name: "Library test",
       format: "SERIES",
       languages: ["Hindi"],
+      descriptors: ["Family", "Hopeful"],
+      indiaAvailable: true,
     }),
   });
   assert.equal(created.status, 201);
   const title = await created.json();
+  assert.deepEqual(title.descriptors, ["Family", "Hopeful"]);
+  assert.equal(title.indiaAvailable, true);
   t.after(() => fixtureDb.title.delete({ where: { id: title.id } }));
 
   const metadata = await fetch(`${base}/api/v1/admin/library/${title.id}`, {
@@ -26,6 +30,8 @@ test("library drafts preserve ordering and require general-audience trailer appr
     body: JSON.stringify({
       credits: { cast: "Dev cast" },
       rating: "U",
+      descriptors: ["Family", "Hopeful", "Warm"],
+      indiaAvailable: true,
       rights: [{ territory: "IN", startsAt: new Date().toISOString() }],
     }),
   });
@@ -67,9 +73,27 @@ test("library drafts preserve ordering and require general-audience trailer appr
     body: JSON.stringify({
       providerLibraryId: "dev",
       providerVideoId: "episode-1",
+      captions: { en: "https://captions.example/episode-1.vtt" },
     }),
   });
   assert.equal(asset.status, 201);
+  const assetBody = await asset.json();
+  assert.deepEqual(assetBody.captions, { en: "https://captions.example/episode-1.vtt" });
+  const editedCaptions = await fetch(`${base}/api/v1/admin/library/assets/${assetBody.id}`, {
+    method: "PATCH",
+    headers,
+    body: JSON.stringify({
+      captions: {
+        en: "https://captions.example/episode-1-revised.vtt",
+        hi: "https://captions.example/episode-1-hi.vtt",
+      },
+    }),
+  });
+  assert.equal(editedCaptions.status, 200);
+  assert.deepEqual((await editedCaptions.json()).captions, {
+    en: "https://captions.example/episode-1-revised.vtt",
+    hi: "https://captions.example/episode-1-hi.vtt",
+  });
 
   const trailer = await fetch(`${base}/api/v1/admin/library/${title.id}/trailers`, {
     method: "POST",
@@ -80,7 +104,26 @@ test("library drafts preserve ordering and require general-audience trailer appr
     }),
   });
   assert.equal(trailer.status, 201);
-  assert.equal((await trailer.json()).approvedForPreview, false);
+  const trailerBody = await trailer.json();
+  assert.equal(trailerBody.approvedForPreview, false);
+  const prematureApproval = await fetch(`${base}/api/v1/admin/library/trailers/${trailerBody.id}`, {
+    method: "PATCH",
+    headers,
+    body: JSON.stringify({ approvedForPreview: true }),
+  });
+  assert.equal(prematureApproval.status, 400);
+  await fixtureDb.playableAsset.update({
+    where: { id: trailerBody.asset.id },
+    data: { state: "READY", durationSeconds: 30 },
+  });
+  await fixtureDb.title.update({ where: { id: title.id }, data: { state: "READY" } });
+  const approvedTrailer = await fetch(`${base}/api/v1/admin/library/trailers/${trailerBody.id}`, {
+    method: "PATCH",
+    headers,
+    body: JSON.stringify({ approvedForPreview: true }),
+  });
+  assert.equal(approvedTrailer.status, 200);
+  assert.equal((await approvedTrailer.json()).approvedForPreview, true);
 
   const list = await fetch(`${base}/api/v1/admin/library`, {
     headers: { cookie },

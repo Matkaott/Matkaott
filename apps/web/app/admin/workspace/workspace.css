@@ -237,3 +237,18 @@ body:has(.admin-shell) {
     padding: 10px 16px;
   }
 }
+
+.admin-shell .skip-work {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  background: var(--accent);
+  color: #181410;
+  padding: 12px;
+  border-radius: 8px;
+  transform: translateY(-160%);
+}
+.admin-shell .skip-work:focus {
+  transform: none;
+}

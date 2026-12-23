@@ -1,8 +1,10 @@
 import "server-only";
+import { continuousFrom } from "./availability";
 import { z } from "zod";
 import type { Prisma } from "@matka/database";
 
 export class PlanError extends Error {}
+export class StalePlanError extends PlanError {}
 type Db = Prisma.TransactionClient;
 type Database = typeof import("@matka/database")["db"];
 
@@ -13,6 +15,9 @@ const date = z.union([z.date(), z.iso.datetime()]).transform((value) => new Date
 export const planInput = z.object({
   planId: z.uuid().optional(),
   id: z.uuid().optional(),
+  // The revision shown by the admin list. Updates must name the revision they
+  // were based on so a second editor cannot silently overwrite a newer draft.
+  version: nonNegativeInteger.optional(),
   code: z.string().trim().min(1).max(80).optional(),
   name: z.string().trim().min(1).max(120),
   originalMinor: integer.optional(),
@@ -92,6 +97,22 @@ async function currentVersion(db: Db, planId: string) {
     where: { planId },
     orderBy: { version: "desc" },
   });
+}
+
+async function checkCoverage(tx: Db) {
+  const now = new Date();
+  const windows = await tx.offer.findMany({
+    where: {
+      market: "IN",
+      currency: "INR",
+      plan: { archivedAt: null },
+      publishedAt: { not: null },
+      OR: [{ retiredAt: null }, { retiredAt: { gt: now } }],
+    },
+    select: { publishedAt: true, retiredAt: true },
+  });
+  if (!continuousFrom(windows, now))
+    throw new PlanError("Keep at least one offer available now and after every scheduled change.");
 }
 
 function offerBody(
@@ -207,6 +228,8 @@ export async function savePlan(db: Database, staffId: string, input: PlanInput) 
       });
     }
     const previous = await currentVersion(tx, plan.id);
+    if (planId && input.version !== (previous?.version ?? 0))
+      throw new StalePlanError("This plan changed. Reload before editing.");
     const version = (previous?.version ?? 0) + 1;
     const versionRow = await tx.planVersion.create({
       data: {
@@ -244,33 +267,34 @@ export async function savePlan(db: Database, staffId: string, input: PlanInput) 
         where: { id: { not: plan.id }, archivedAt: null, hot: true },
         data: { hot: false },
       });
+    if (!plan.archivedAt) await checkCoverage(tx);
     await audit(tx, staffId, planId ? "plans.update" : "plans.create", plan.id, "Plan version published");
     return { planId: plan.id, version: versionRow.version };
   });
 }
 
-export async function setPlanState(db: Database, staffId: string, planId: string, archived: boolean) {
+export async function setPlanState(
+  db: Database,
+  staffId: string,
+  planId: string,
+  archived: boolean,
+  version?: number,
+) {
   return db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('plans', 3))`;
     const plan = await tx.plan.findUnique({ where: { id: planId } });
     if (!plan) throw new PlanError("Plan not found");
-    if (archived && !plan.archivedAt) {
-      const now = new Date();
-      const live = await tx.offer.count({
-        where: {
-          planId: { not: planId },
-          plan: { archivedAt: null },
-          publishedAt: { lte: now },
-          OR: [{ retiredAt: null }, { retiredAt: { gt: now } }],
-        },
-      });
-      if (!live) throw new PlanError("Keep at least one live plan");
+    if (version !== undefined) {
+      const latest = await currentVersion(tx, planId);
+      if ((latest?.version ?? 0) !== version)
+        throw new StalePlanError("Plan changed since it was loaded; refresh and try again");
     }
     const archivedAt = archived ? new Date() : null;
     await tx.plan.update({
       where: { id: planId },
       data: { archivedAt, ...(archived ? { hot: false } : {}) },
     });
+    await checkCoverage(tx);
     await audit(
       tx,
       staffId,

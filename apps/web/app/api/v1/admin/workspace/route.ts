@@ -12,7 +12,12 @@ async function workspace(request: Request) {
     await auth.db.staffIdentity.update({ where: { id: auth.staffId }, data: { theme } });
   }
   return Response.json(
-    { theme, name: auth.displayName, permissions: [...auth.permissions] },
+    {
+      development: process.env.MATKA_ENV === "development",
+      theme,
+      name: auth.displayName,
+      permissions: [...auth.permissions],
+    },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

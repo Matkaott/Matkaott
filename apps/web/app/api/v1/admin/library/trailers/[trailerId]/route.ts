@@ -11,20 +11,27 @@ export async function PATCH(request: Request, context: { params: Promise<{ trail
   const parsed = input.safeParse(await json(request));
   if (!parsed.success) return invalid();
   try {
-    if (parsed.data.approvedForPreview) {
-      const current = await permission.db.trailer.findUnique({
+    const trailer = await permission.db.$transaction(async (tx) => {
+      const current = await tx.trailer.findUnique({
         where: { id: trailerId },
         include: { asset: true, title: { select: { state: true } } },
       });
-      if (current?.asset.state !== "READY" || !["READY", "PUBLISHED"].includes(current.title.state))
-        return invalid();
-    }
-    const trailer = await permission.db.trailer.update({
-      where: { id: trailerId },
-      data: parsed.data,
-      include: { asset: true },
+      if (!current) return null;
+      if (
+        parsed.data.approvedForPreview &&
+        (current.asset.state !== "READY" ||
+          !current.asset.providerLibraryId ||
+          !current.asset.providerVideoId ||
+          !["READY", "PUBLISHED"].includes(current.title.state))
+      )
+        return null;
+      return tx.trailer.update({
+        where: { id: trailerId },
+        data: parsed.data,
+        include: { asset: true },
+      });
     });
-    return response(trailer);
+    return trailer ? response(trailer) : invalid();
   } catch {
     return unavailable();
   }

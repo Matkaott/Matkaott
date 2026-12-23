@@ -1,0 +1,322 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: Local layout variants override shared controls. */
+.discovery {
+  container-type: inline-size;
+  color-scheme: dark;
+  color: #fff9ef;
+  background: #181410;
+  font:
+    16px / 1.5 Arial,
+    sans-serif;
+  --gold: #ffc052;
+  --pad: clamp(16px, 5cqw, 84px);
+  min-width: 0;
+}
+.discovery * {
+  box-sizing: border-box;
+}
+.discovery :is(button, input, select) {
+  font: inherit;
+  color: inherit;
+  border: 1px solid #ffffff42;
+  background: #29221c;
+  cursor: pointer;
+  border-radius: 10px;
+  min-height: 44px;
+  padding: 9px 15px;
+}
+.discovery :is(button, input, select):focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+.discovery :is(button:hover, button[aria-pressed="true"]) {
+  color: var(--gold);
+  border-color: var(--gold);
+}
+.discovery small {
+  color: #cbbeb1;
+  font-size: 13px;
+}
+.discovery h2 {
+  margin: 0 0 12px;
+  font-size: clamp(22px, 3cqw, 32px);
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+}
+.header,
+.header nav,
+.actions,
+.slides {
+  display: flex;
+  align-items: center;
+}
+.header {
+  gap: 4cqw;
+  padding: 12px var(--pad);
+  justify-content: space-between;
+  background: #15110e;
+}
+.header > strong,
+.header > small,
+.copy small {
+  color: var(--gold);
+  font-weight: bold;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.header nav {
+  gap: 1cqw;
+  margin-right: auto;
+}
+.header nav button,
+.slides button,
+.rail button.card,
+.grid button.card {
+  background: none;
+  border: 0;
+}
+.header nav button[aria-current] {
+  color: var(--gold);
+  box-shadow: inset 0 -2px var(--gold);
+  border-radius: 0;
+}
+.feature {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-content: end;
+  min-height: clamp(400px, 47cqw, 660px);
+  padding: 54px var(--pad) 38px;
+  background: url(/hero.png) center 26% / cover;
+  overflow: hidden;
+}
+.art {
+  display: block;
+  background: url(/posters.png) no-repeat;
+  background-size: 600% 200%;
+  aspect-ratio: 2 / 3;
+  border-radius: 12px;
+}
+.feature > .art {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 63%;
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 0;
+  z-index: -2;
+}
+.feature:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, #181410 0%, #181410d9 34%, transparent 78%),
+    linear-gradient(0deg, #181410, transparent 72%);
+  z-index: -1;
+}
+.copy {
+  max-width: 490px;
+}
+.copy h2 {
+  font-size: clamp(46px, 7cqw, 96px);
+  margin: 10px 0;
+  letter-spacing: -0.06em;
+}
+.copy p {
+  color: #e2d7cb;
+  max-width: 40ch;
+}
+.actions {
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: 18px 0;
+}
+.actions button.primary,
+.actions button.primary:hover {
+  background: var(--gold);
+  color: #181410;
+  font-weight: bold;
+}
+.slides button {
+  padding: 6px;
+}
+.slides span {
+  display: block;
+  width: 26px;
+  height: 4px;
+  background: #ffffff61;
+  border-radius: 4px;
+}
+.slides button[aria-pressed="true"] span {
+  background: var(--gold);
+}
+.shelf {
+  padding: 22px var(--pad);
+}
+.rail {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  padding: 6px 6px 14px;
+  margin: 0 -6px;
+  scrollbar-color: #695138 transparent;
+  scrollbar-width: thin;
+}
+.rail button.card,
+.grid button.card {
+  padding: 0;
+  text-align: left;
+  display: grid;
+  align-content: start;
+  scroll-snap-align: start;
+  min-width: 0;
+}
+.rail button.card {
+  flex: 0 0 clamp(132px, 16cqw, 224px);
+}
+.cover {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 12px;
+  margin-bottom: 10px;
+}
+.cover b {
+  position: absolute;
+  left: 6px;
+  bottom: -6px;
+  font:
+    bold 72px / 1 Arial,
+    sans-serif;
+  color: #ffc052;
+  text-shadow: 0 2px 8px #000;
+}
+.card:hover .art {
+  box-shadow: inset 0 0 0 2px var(--gold);
+}
+.shelf[data-layout="Landscape"] .card {
+  flex-basis: clamp(205px, 28cqw, 370px);
+}
+.shelf[data-layout="Landscape"] .cover {
+  aspect-ratio: 16 / 9;
+}
+.shelf[data-layout="Landscape"] .art {
+  transform: translateY(-16%);
+}
+.rail .chip {
+  flex: none;
+  min-width: 120px;
+}
+.shelf[data-layout="Cast"] .chip {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.chip .art {
+  width: 98px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  margin: 0 auto 8px;
+}
+.feature[data-layout="Featured"],
+.feature[data-layout="Banner"] {
+  margin: 24px var(--pad);
+  border-radius: 20px;
+  min-height: 320px;
+  padding: 30px;
+}
+.feature[data-layout="Banner"] {
+  min-height: 190px;
+}
+.feature[data-layout="Banner"] p {
+  display: none;
+}
+.feature:is([data-layout="Featured"], [data-layout="Banner"]) h2 {
+  font-size: 38px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(135px, 100%), 1fr));
+  gap: 24px 16px;
+  padding-bottom: 64px;
+}
+.shelf input {
+  width: 100%;
+  cursor: text;
+}
+.detail {
+  width: min(620px, 94vw);
+  border: 1px solid #594737;
+  border-radius: 20px;
+  padding: clamp(16px, 4vw, 32px);
+  color: white;
+  background: #1f1915;
+  max-height: 90dvh;
+}
+.detail::backdrop {
+  background: #090705d9;
+}
+.detail .close {
+  display: block;
+  margin: 0 0 12px auto;
+}
+.summary {
+  display: grid;
+  grid-template-columns: 32% 1fr;
+  gap: 18px;
+}
+.summary p,
+.detail p {
+  color: #d2c4b7;
+  font-size: 14px;
+}
+.detail summary {
+  cursor: pointer;
+}
+.detail li {
+  padding: 8px;
+}
+@container (max-width: 700px) {
+  .header {
+    flex-wrap: wrap;
+  }
+  .header nav {
+    order: 3;
+    justify-content: space-around;
+    width: 100%;
+    gap: 0;
+  }
+  .header nav button {
+    font-size: 14px;
+    padding: 6px;
+  }
+  .discovery[data-preview="false"] .header nav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 6;
+    background: #17120ff7;
+    border-top: 1px solid #413629;
+    padding: 7px 0 calc(7px + env(safe-area-inset-bottom));
+  }
+  .discovery[data-preview="false"] .header ~ :last-child {
+    margin-bottom: 80px;
+  }
+  .feature {
+    min-height: 470px;
+    background-position: 82% top;
+    padding-bottom: 12px;
+  }
+  .feature > .art {
+    width: 100%;
+  }
+  .feature:after {
+    background: linear-gradient(0deg, #181410 0%, #181410ee 35%, #18141020 90%);
+  }
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .actions button {
+    padding: 8px 10px;
+  }
+}

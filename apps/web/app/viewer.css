@@ -10,6 +10,7 @@
   white-space: nowrap;
   border: 0;
 }
+body:has(.matkaViewer){margin:0}
 .matkaViewer {
   --ink: #181410;
   --soft-ink: #272019;

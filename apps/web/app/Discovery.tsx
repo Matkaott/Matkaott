@@ -1,0 +1,307 @@
+"use client";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { Section } from "./admin/home-model";
+import {
+  catalogue,
+  findTitles,
+  formats,
+  resolveSection,
+  sampleHome,
+  type Format,
+  type Title,
+} from "./sample-catalogue";
+import s from "./Discovery.module.css";
+
+function Art({ title }: { title: Title }) {
+  const i = title.id - 1;
+  return (
+    <span
+      className={s.art}
+      aria-hidden
+      style={{ backgroundPosition: `${(i % 6) * 20}% ${i < 6 ? 0 : 100}%` }}
+    />
+  );
+}
+type Actions = {
+  open: (title: Title) => void;
+  search: (query: string) => void;
+  toggle: (id: number) => void;
+  saved: number[];
+};
+function Save({ title, actions }: { title: Title; actions: Actions }) {
+  const active = actions.saved.includes(title.id);
+  return (
+    <button type="button" aria-pressed={active} onClick={() => actions.toggle(title.id)}>
+      {active ? "✓ In My List" : "+ My List"}
+    </button>
+  );
+}
+function Card({ title, open, rank }: { title: Title; open: Actions["open"]; rank?: number }) {
+  return (
+    <button type="button" className={s.card} onClick={() => open(title)}>
+      <span className={s.cover}>
+        <Art title={title} />
+        {rank && <b>{rank}</b>}
+      </span>
+      <strong>{title.name}</strong>
+      <small>
+        {title.format} · {title.genre}
+      </small>
+    </button>
+  );
+}
+function Shelf({ section, titles, actions }: { section: Section; titles: Title[]; actions: Actions }) {
+  const [slide, setSlide] = useState(0);
+  const { layout, name } = section;
+  const current = titles[slide % titles.length];
+  if (!current) return null;
+  if (layout === "Hero carousel" || layout === "Featured" || layout === "Banner")
+    return (
+      <section aria-label={name} className={s.feature} data-layout={layout}>
+        {current.id !== 1 && <Art title={current} />}
+        <div className={s.copy} aria-live="polite">
+          <small>
+            {name} · {current.format}
+          </small>
+          <h2>{current.name}</h2>
+          <p>{current.story}</p>
+          <div className={s.actions}>
+            <button type="button" className={s.primary} onClick={() => actions.open(current)}>
+              View details
+            </button>
+            <Save title={current} actions={actions} />
+          </div>
+        </div>
+        {layout === "Hero carousel" && titles.length > 1 && (
+          <div className={s.slides}>
+            {titles.map((t, i) => (
+              <button
+                type="button"
+                key={t.id}
+                aria-label={`Show ${t.name}`}
+                aria-pressed={current === t}
+                onClick={() => setSlide(i)}
+              >
+                <span />
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+    );
+  const labels =
+    layout === "Cast" || layout === "Categories"
+      ? [...new Set(titles.flatMap((t) => (layout === "Cast" ? t.cast : [t.genre])))].slice(0, section.limit)
+      : null;
+  return (
+    <section className={s.shelf} data-layout={layout}>
+      <h2>{name}</h2>
+      <div className={s.rail}>
+        {labels
+          ? labels.map((label) => (
+              <button type="button" className={s.chip} key={label} onClick={() => actions.search(label)}>
+                {layout === "Cast" && <Art title={titles.find((t) => t.cast.includes(label)) ?? current} />}
+                {label}
+              </button>
+            ))
+          : titles.map((title, i) => (
+              <Card
+                key={title.id}
+                title={title}
+                open={actions.open}
+                rank={layout === "Top 10" ? i + 1 : undefined}
+              />
+            ))}
+      </div>
+    </section>
+  );
+}
+function Details({ title, actions, close }: { title: Title; actions: Actions; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [season, setSeason] = useState(1);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return (
+    <dialog className={s.detail} ref={dialog} aria-labelledby="sample-title" onClose={close}>
+      <button type="button" className={s.close} onClick={() => dialog.current?.close()}>
+        Close ×
+      </button>
+      <div className={s.summary}>
+        <Art title={title} />
+        <div>
+          <small>
+            {title.genre} · {title.format}
+          </small>
+          <h2 id="sample-title">{title.name}</h2>
+          <p>
+            18+ · Hindi · {title.minutes} min{title.format === "Series" ? " per episode" : ""}
+          </p>
+          <p>{title.story}</p>
+          <p>Content advice · Mature themes</p>
+        </div>
+      </div>
+      <div className={s.actions}>
+        <Save title={title} actions={actions} />
+        {title.cast.map((actor) => (
+          <button
+            type="button"
+            key={actor}
+            onClick={() => {
+              dialog.current?.close();
+              actions.search(actor);
+            }}
+          >
+            {actor}
+          </button>
+        ))}
+      </div>
+      {title.format === "Series" && (
+        <>
+          <label>
+            Season{" "}
+            <select value={season} onChange={(e) => setSeason(Number(e.target.value))}>
+              <option value="1">1</option>
+              <option value="2">2</option>
+            </select>
+          </label>
+          <ol>
+            {(season === 1
+              ? ["The arrival", "Two strangers", "The call"]
+              : ["Another night", "A promise", "Daybreak"]
+            ).map((name) => (
+              <li key={name}>
+                <details>
+                  <summary>
+                    {name} · {title.minutes} min
+                  </summary>
+                  <p>
+                    Season {season} · {title.name} · Hindi · 18+
+                  </p>
+                </details>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+      <p>Development preview · Playback and trailers are unavailable.</p>
+    </dialog>
+  );
+}
+type Props = {
+  sections?: Section[];
+  time?: number;
+  returning?: boolean;
+  account?: ReactNode;
+  brand?: ReactNode;
+};
+export default function Discovery({
+  sections = sampleHome,
+  time = Date.now(),
+  returning = false,
+  account,
+  brand,
+}: Props) {
+  const [page, setPage] = useState("Home");
+  const [query, setQuery] = useState("");
+  const [format, setFormat] = useState<Format>("All");
+  const [title, open] = useState<Title | null>(null);
+  const [saved, setSaved] = useState<number[]>(returning ? [3, 8] : []);
+  const root = useRef<HTMLDivElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  function go(next: string) {
+    setPage(next);
+    root.current?.scrollIntoView({ block: "start" });
+    if (next === "Search") requestAnimationFrame(() => searchInput.current?.focus());
+  }
+  function search(text: string) {
+    setQuery(text);
+    setFormat("All");
+    go("Search");
+  }
+  const actions: Actions = {
+    open,
+    search,
+    saved,
+    toggle: (id) => setSaved((ids) => (ids.includes(id) ? ids.filter((item) => item !== id) : [id, ...ids])),
+  };
+  const items = page === "Search" ? findTitles(query, format) : catalogue.filter((t) => saved.includes(t.id));
+  const rows = sections
+    .map((section) => ({ section, titles: resolveSection(section, time, saved, returning) }))
+    .filter((row) => row.titles.length);
+  return (
+    <div ref={root} className={s.discovery} data-preview={!account}>
+      <header className={s.header}>
+        {brand ?? <strong>MATKA</strong>}
+        <nav aria-label="Discovery">
+          {["Home", "Search", "My List", ...(account ? ["Account"] : [])].map((tab) => (
+            <button
+              type="button"
+              key={tab}
+              aria-current={page === tab ? "page" : undefined}
+              onClick={() => go(tab)}
+            >
+              {tab}
+            </button>
+          ))}
+        </nav>
+        <small>Preview</small>
+      </header>
+      {page === "Account" ? (
+        account
+      ) : page === "Home" ? (
+        <>
+          {rows.map(({ section, titles }, i) => (
+            <Shelf
+              // biome-ignore lint/suspicious/noArrayIndexKey: Draft rows can be identical and have no independent ID.
+              key={`${section.name}-${section.layout}-${titles.map((t) => t.id).join("-")}-${i}`}
+              section={section}
+              titles={titles}
+              actions={actions}
+            />
+          ))}
+          {!rows.length && <p className={s.shelf}>No visible sections for this viewer and time.</p>}
+        </>
+      ) : (
+        <div className={s.shelf}>
+          <h2>{page}</h2>
+          {page === "Search" && (
+            <>
+              <input
+                ref={searchInput}
+                type="search"
+                aria-label="Search titles, genres and cast"
+                placeholder="Search titles, genres and cast"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <div className={s.actions}>
+                {formats.map((f) => (
+                  <button type="button" key={f} aria-pressed={format === f} onClick={() => setFormat(f)}>
+                    {f}
+                  </button>
+                ))}
+                <button type="button" onClick={() => search("")}>
+                  Clear filters
+                </button>
+              </div>
+            </>
+          )}
+          <p role="status">
+            {items.length
+              ? `${items.length} ${items.length === 1 ? "title" : "titles"}`
+              : page === "Search"
+                ? "No matches. Try a different title, cast member or genre."
+                : "Your list is empty. Add a title from its details."}
+          </p>
+          <div className={s.grid}>
+            {items.map((t) => (
+              <Card key={t.id} title={t} open={open} />
+            ))}
+          </div>
+        </div>
+      )}
+      {title && <Details title={title} actions={actions} close={() => open(null)} />}
+    </div>
+  );
+}

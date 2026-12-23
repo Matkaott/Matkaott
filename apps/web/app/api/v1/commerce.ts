@@ -89,9 +89,14 @@ export async function listPlans(request: Request) {
     const db = await database();
     const now = new Date();
     const eligible = await purchaseState(db, accountId, now);
+    // Select across all pages so the two billing methods cannot both carry the badge.
+    const badge = await db.offer.findFirst({
+      where: { ...active(now), plan: { archivedAt: null, hot: true } },
+      orderBy: [{ billingMethod: "asc" }, { publishedAt: "desc" }, { id: "asc" }], select: { id: true },
+    });
     const offers = await db.offer.findMany({
       where: active(now),
-      include: { plan: true, planVersion: true },
+      include: { planVersion: true },
       orderBy: [{ plan: { displayOrder: "asc" } }, { planId: "asc" }, { billingMethod: "asc" }, { createdAt: "desc" }, { id: "asc" }],
       skip: offset, take: limit + 1,
     });
@@ -104,7 +109,7 @@ export async function listPlans(request: Request) {
       originalMinor: offer.originalMinor || offer.amountMinor,
       currency: offer.currency,
       billingMethod: offer.billingMethod,
-      hot: offer.plan.hot,
+      hot: offer.id === badge?.id,
       eligible: eligible(offer),
     }));
     return response(plansResponse.parse({

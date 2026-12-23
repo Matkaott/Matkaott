@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { test } from "node:test";
 import { fixtureDb } from "../../packages/database/fixtures.mjs";
 import { staffServer } from "./test-server.mjs";
@@ -32,6 +32,7 @@ test("plan edits append immutable versions and expose integer offer fields", asy
   const updated = await request(
     {
       planId: plan.planId,
+      version: plan.version,
       name,
       originalMinor: 20000,
       discountPercent: 10,
@@ -45,8 +46,23 @@ test("plan edits append immutable versions and expose integer offer fields", asy
   assert.equal(await fixtureDb.planVersion.count({ where: { planId: plan.planId } }), 2);
   assert.equal((await fixtureDb.offer.findUnique({ where: { id: first.offers[0].id } })).amountMinor, 8749);
 
+  const stale = await request(
+    {
+      planId: plan.planId,
+      version: 1,
+      name,
+      originalMinor: 20000,
+      discountPercent: 10,
+      durationDays: 90,
+      billingMethods: ["PREPAID"],
+    },
+    "PATCH",
+  );
+  assert.equal(stale.status, 409);
+
   const schedule = {
     planId: plan.planId,
+    version: 2,
     name,
     originalMinor: 101,
     discountPercent: 50,
@@ -74,4 +90,40 @@ test("plan edits append immutable versions and expose integer offer fields", asy
   });
   assert.equal(listing.status, 200);
   assert.deepEqual((await listing.json()).items, []);
+
+  await request({
+    name: `Hot A ${randomUUID()}`,
+    originalMinor: 10000,
+    durationDays: 30,
+    billingMethods: ["PREPAID", "RECURRING"],
+    hot: true,
+  });
+  await request({
+    name: `Hot B ${randomUUID()}`,
+    originalMinor: 12000,
+    durationDays: 30,
+    billingMethods: ["PREPAID", "RECURRING"],
+    hot: true,
+  });
+  const adminListing = await fetch(`${base}/api/v1/admin/plans`, { headers: { cookie } });
+  const plans = await adminListing.json();
+  const hot = plans.items.filter((item) => item.hot);
+  assert.equal(hot.length, 1);
+  assert.equal(hot[0].offers.length, 2);
+  const token = randomBytes(32).toString("base64url");
+  await fixtureDb.deviceSession.create({
+    data: {
+      account: { create: {} },
+      tokenDigest: createHash("sha256").update(token).digest("hex"),
+      deviceLabel: "pricing",
+      expiresAt: new Date(Date.now() + 60000),
+    },
+  });
+  const viewer = await fetch(`${base}/api/v1/plans?limit=50`, {
+    headers: { cookie: `__Host-matka=${token}` },
+  });
+  assert.equal(viewer.status, 200);
+  const badges = (await viewer.json()).items.filter((item) => item.hot);
+  assert.equal(badges.length, 1);
+  assert.equal(badges[0].planId, hot[0].planId);
 });

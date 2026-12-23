@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { localTime } from "./client";
 import styles from "./Plans.module.css";
 
 type Offer = {
@@ -16,6 +17,7 @@ type Offer = {
 type Plan = {
   planId: string;
   name: string;
+  version: number;
   displayOrder: number;
   hot: boolean;
   archived: boolean;
@@ -82,7 +84,7 @@ export default function Plans() {
       const response = await fetch(`/api/v1/admin/plans/${plan.planId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ archived: !plan.archived }),
+        body: JSON.stringify({ archived: !plan.archived, version: plan.version }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body?.error?.message || "Unable to change plan state");
@@ -113,6 +115,7 @@ export default function Plans() {
               setEditing({
                 planId: "",
                 name: "",
+                version: 0,
                 displayOrder: active.length,
                 hot: false,
                 archived: false,
@@ -155,13 +158,18 @@ export default function Plans() {
       {editing && (
         <Editor
           plan={editing}
-          onClose={() => setEditing(null)}
+          hotPlan={plans.find(
+            (candidate) => candidate.hot && !candidate.archived && candidate.planId !== editing.planId,
+          )}
+          onClose={() => {
+            setEditing(null);
+            void load();
+          }}
           onSaved={async () => {
             setEditing(null);
             setMessage("Plan saved");
             await load();
           }}
-          onError={setError}
         />
       )}
     </div>
@@ -244,22 +252,29 @@ function PlanRow({
 
 function Editor({
   plan,
+  hotPlan,
   onClose,
   onSaved,
-  onError,
 }: {
   plan: Plan;
+  hotPlan?: Plan;
   onClose: () => void;
   onSaved: () => Promise<void>;
-  onError: (message: string) => void;
 }) {
   const offer = plan.offers[0];
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [error, onError] = useState("");
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
   const [name, setName] = useState(plan.name);
   const [list, setList] = useState(offer ? rupees(offer.originalMinor) : "");
   const [discount, setDiscount] = useState(offer ? String(offer.discountBps / 100) : "0");
   const [days, setDays] = useState(String(offer?.durationDays ?? 30));
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
+  const [start, setStart] = useState(() =>
+    offer?.publishedAt && Date.parse(offer.publishedAt) > Date.now() ? localTime(offer.publishedAt) : "",
+  );
+  const [end, setEnd] = useState(() => localTime(offer?.retiredAt));
   const [hot, setHot] = useState(plan.hot);
   const [prepaid, setPrepaid] = useState(
     plan.offers.some((item) => item.billingMethod === "PREPAID") || !plan.offers.length,
@@ -287,6 +302,7 @@ function Editor({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           planId: plan.planId || undefined,
+          version: plan.planId ? plan.version : undefined,
           name: name.trim(),
           originalMinor: listMinor,
           discountPercent: Number(discount),
@@ -305,11 +321,11 @@ function Editor({
     }
   };
   return (
-    <div className={styles.backdrop}>
+    <dialog aria-labelledby="plan-heading" ref={dialog} onClose={onClose} className={styles.backdrop}>
       <form className={styles.dialog} onSubmit={(event) => void submit(event)}>
         <div className={styles.dialogHead}>
-          <h2>{plan.planId ? "Edit plan" : "New plan"}</h2>
-          <button type="button" onClick={onClose} aria-label="Close editor">
+          <h2 id="plan-heading">{plan.planId ? "Edit plan" : "New plan"}</h2>
+          <button type="button" onClick={() => dialog.current?.close()} aria-label="Close editor">
             ×
           </button>
         </div>
@@ -381,8 +397,14 @@ function Editor({
         <label className={styles.check}>
           <input type="checkbox" checked={hot} onChange={(event) => setHot(event.target.checked)} /> Hot Plan
         </label>
+        {hot && hotPlan && (
+          <p className={styles.preview} role="status">
+            Saving will move the Hot Plan badge from <strong>{hotPlan.name}</strong> to this plan.
+          </p>
+        )}
+        {error && <p role="alert">{error}</p>}
         <div className={styles.dialogActions}>
-          <button type="button" onClick={onClose}>
+          <button type="button" onClick={() => dialog.current?.close()}>
             Cancel
           </button>
           <button type="submit" className={styles.primary}>
@@ -390,6 +412,6 @@ function Editor({
           </button>
         </div>
       </form>
-    </div>
+    </dialog>
   );
 }
