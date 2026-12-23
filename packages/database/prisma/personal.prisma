@@ -1,0 +1,18 @@
+model WatchlistEntry {
+  profileId String @db.Uuid
+  titleId String @db.Uuid
+  profile ViewerProfile @relation(fields: [profileId], references: [accountId], onDelete: Cascade)
+  title Title @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  addedAt DateTime @default(now()) @db.Timestamptz(3)
+  @@id([profileId,titleId])
+}
+
+model ViewingProgress {
+  profileId String @db.Uuid
+  assetId String @db.Uuid
+  profile ViewerProfile @relation(fields: [profileId], references: [accountId], onDelete: Cascade)
+  asset PlayableAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  seconds Int
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  @@id([profileId,assetId])
+}

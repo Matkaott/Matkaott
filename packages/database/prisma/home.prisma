@@ -1,0 +1,9 @@
+// A complete ordered section array is saved atomically for every revision.
+model HomeVersion {
+  revision    Int            @id
+  authorId    String?        @db.Uuid
+  author      StaffIdentity? @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+  scheduledAt DateTime?      @db.Timestamptz(3)
+  sections    Json
+}

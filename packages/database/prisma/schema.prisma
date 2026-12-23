@@ -9,6 +9,8 @@ datasource db {
 }
 
 model Account {
+  supportName String?
+  suspendedAt DateTime? @db.Timestamptz(3)
   id            String           @id @default(uuid()) @db.Uuid
   createdAt     DateTime         @default(now()) @db.Timestamptz(3)
   phone         String?          @unique
@@ -23,6 +25,8 @@ model Account {
 }
 
 model ViewerProfile {
+  watchlist WatchlistEntry[]
+  progress ViewingProgress[]
   accountId             String  @id @db.Uuid
   account               Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
   personalizationPaused Boolean @default(false)
@@ -47,6 +51,7 @@ model LoginChallenge {
 }
 
 model DeviceSession {
+  lastSeenAt  DateTime? @db.Timestamptz(3)
   id          String    @id @default(uuid()) @db.Uuid
   accountId   String    @db.Uuid
   account     Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)

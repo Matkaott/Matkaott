@@ -38,7 +38,8 @@ function response(body: unknown, status = 200) {
 
 function active(now: Date) {
   return { market: "IN", currency: "INR", publishedAt: { lte: now },
-    OR: [{ retiredAt: null }, { retiredAt: { gt: now } }] };
+    OR: [{ retiredAt: null }, { retiredAt: { gt: now } }],
+    plan: { archivedAt: null } };
 }
 export async function paidThrough(
   tx: Prisma.TransactionClient,
@@ -89,10 +90,22 @@ export async function listPlans(request: Request) {
     const now = new Date();
     const eligible = await purchaseState(db, accountId, now);
     const offers = await db.offer.findMany({
-      where: active(now), orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: offset, take: limit + 1,
+      where: active(now),
+      include: { plan: true, planVersion: true },
+      orderBy: [{ plan: { displayOrder: "asc" } }, { planId: "asc" }, { billingMethod: "asc" }, { createdAt: "desc" }, { id: "asc" }],
+      skip: offset, take: limit + 1,
     });
     const items = offers.slice(0, limit).map(offer => ({
-      offerVersion: offer.id, amountMinor: offer.amountMinor, currency: offer.currency, eligible: eligible(offer),
+      offerVersion: offer.id,
+      planId: offer.planId,
+      name: offer.planVersion.name,
+      durationDays: offer.durationDays,
+      amountMinor: offer.amountMinor,
+      originalMinor: offer.originalMinor || offer.amountMinor,
+      currency: offer.currency,
+      billingMethod: offer.billingMethod,
+      hot: offer.plan.hot,
+      eligible: eligible(offer),
     }));
     return response(plansResponse.parse({
       items, page: { limit, offset, nextOffset: offers.length > limit ? offset + limit : null },

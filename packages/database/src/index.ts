@@ -4,6 +4,7 @@ import { databaseUrl } from "./connection.js";
 
 export const db = new PrismaClient({
   adapter: new PrismaPg({
+    options: "-c timezone=UTC",
     connectionString: databaseUrl(process.env.DATABASE_URL, "matka_app"),
     max: 5,
     connectionTimeoutMillis: 5000,

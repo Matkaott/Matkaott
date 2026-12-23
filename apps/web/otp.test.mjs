@@ -118,4 +118,24 @@ test("simultaneous requests share a cooldown and resends supersede old codes", a
   assert.deepEqual(await renewed.json(), { next: "home" });
   assert.deepEqual((await active()).map(device => device.tokenDigest).sort(),
     [other.tokenDigest, digest(cookieOf(renewed))].sort());
+  const cookie = cookieOf(renewed);
+  const read = path => fetch(`${base}/api/v1/${path}`, { headers: {cookie} });
+  const session = await (await read("session")).json();
+  assert.equal(session.devices.length, 2);
+  assert.equal(session.devices.filter(d=>d.current).length, 1);
+  assert.equal((await post("devices/remove",{deviceId: other.id},cookie)).status,200);
+  assert.equal((await active()).length,1);
+  const title = await fixtureDb.title.create({data:{
+    name:"List test",format:"MOVIE",state:"PUBLISHED",indiaAvailable:true,
+    rights:{create:{territory:"IN",startsAt:new Date(Date.now()-1000)}},
+  }});
+  for(let i=0;i<2;i++) assert.equal((await post("watchlist",{titleId:title.id},cookie)).status,204);
+  assert.equal((await (await read("watchlist")).json()).items.length,1);
+  await fixtureDb.title.update({where:{id:title.id},data:{state:"WITHDRAWN"}});
+  assert.equal((await (await read("watchlist")).json()).items.length,0);
+  assert.equal((await fetch(`${base}/api/v1/watchlist`,{
+    method:"DELETE",headers:{cookie,"Content-Type":"application/json"},body:JSON.stringify({titleId:title.id}),
+  })).status,204);
+  assert.equal((await post("logout",{},cookie)).status,200);
+  assert.equal((await read("session")).status,403);
 });

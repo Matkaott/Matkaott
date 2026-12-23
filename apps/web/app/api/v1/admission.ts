@@ -16,10 +16,14 @@ const reply = (data: unknown) => NextResponse.json(admissionResponse.parse(data)
   headers: { "Cache-Control": "no-store" },
 });
 
-async function issue(tx: Prisma.TransactionClient, accountId: string, now: Date) {
+async function issue(tx: Prisma.TransactionClient, accountId: string, now: Date, request: Request) {
   const token = newToken();
+  const agent = request.headers.get("user-agent") ?? "";
+  const browser = /Edg\//.test(agent) ? "Edge" : /Firefox/.test(agent) ? "Firefox" :
+    /Chrome/.test(agent) ? "Chrome" : /Safari/.test(agent) ? "Safari" : "Web browser";
+  const platform = /Android|iPhone|iPad|Windows|Macintosh|Linux/.exec(agent)?.[0];
   await tx.deviceSession.create({ data: {
-    accountId, tokenDigest: token.digest, deviceLabel: "Web browser",
+    accountId, tokenDigest: token.digest, deviceLabel: platform ? `${browser} · ${platform}` : browser,
     expiresAt: new Date(now.getTime() + sessionSeconds * 1000),
   } });
   const until = await paidThrough(tx, accountId, now);
@@ -54,6 +58,7 @@ export async function verify(request: Request, id: string, code: string) {
     const { id: accountId } = await tx.account.upsert({
       where: { phone: row.phone }, create: { phone: row.phone }, update: {}, select: { id: true },
     });
+    if (!(await tx.account.findFirst({ where: { id: accountId, suspendedAt: null } }))) return denied();
     const current = cookieDigest(request, sessionCookie);
     const devices = await tx.deviceSession.findMany({
       where: { accountId, revokedAt: null, expiresAt: { gt: now } },
@@ -69,7 +74,7 @@ export async function verify(request: Request, id: string, code: string) {
       if (returning) {
         await tx.deviceSession.update({ where: { id: returning.id }, data: { revokedAt: now } });
       }
-      return issue(tx, accountId, now);
+      return issue(tx, accountId, now, request);
     }
     const response = reply({
       next: "replace",
@@ -95,11 +100,11 @@ export async function replace(request: Request, deviceId: string) {
     if (!row?.accountId || !row.consumedAt || !row.replacementIds.includes(deviceId) ||
         now.getTime() - row.consumedAt.getTime() >= replacementSeconds * 1000) return denied();
     const result = await tx.deviceSession.updateMany({
-      where: { id: deviceId, accountId: row.accountId, revokedAt: null, expiresAt: { gt: now } },
+      where: { id: deviceId, accountId: row.accountId, revokedAt: null, expiresAt: { gt: now }, account: { suspendedAt: null } },
       data: { revokedAt: now },
     });
     if (!result.count) return denied();
     await tx.loginChallenge.update({ where: { id: row.id }, data: { replacementDigest: null } });
-    return issue(tx, row.accountId, now);
+    return issue(tx, row.accountId, now, request);
   });
 }

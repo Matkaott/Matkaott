@@ -24,8 +24,11 @@ export async function viewerAccount(request: Request) {
   if (!digest) return null;
   const { db } = await import("@matka/database");
   const session = await db.deviceSession.findUnique({
-    where: { tokenDigest: digest, revokedAt: null, expiresAt: { gt: new Date() } },
-    select: { accountId: true },
+    where: { tokenDigest: digest, revokedAt: null, expiresAt: { gt: new Date() }, account: { suspendedAt: null } },
+    select: { accountId: true, lastSeenAt: true },
   });
+  if (session && (!session.lastSeenAt || Date.now() - session.lastSeenAt.getTime() >= 60000)) {
+    await db.deviceSession.updateMany({ where: { tokenDigest: digest, revokedAt: null }, data: { lastSeenAt: new Date() } });
+  }
   return session?.accountId ?? null;
 }

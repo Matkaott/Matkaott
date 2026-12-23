@@ -68,7 +68,8 @@ export async function completeStaffMfa(id: string, code: string) {
   });
 }
 
-async function authorize(request: Request, permission: string, action: string) {
+export async function authorize(request: Request, permission: string | null, action: string) {
+  if (request.headers.get("sec-fetch-site") === "cross-site") return denied();
   const tokenDigest = cookieDigest(request, cookie);
   if (!tokenDigest) return denied();
   try {
@@ -76,18 +77,22 @@ async function authorize(request: Request, permission: string, action: string) {
     const session = await db.staffSession.findUnique({
       where: { tokenDigest, revokedAt: null, expiresAt: { gt: new Date() } },
       include: { staff: { select: {
-        disabledAt: true, authzVersion: true,
-        permissionGrants: { where: { permission: { key: permission } } },
-        roleGrants: { where: { role: { permissions: { some: { permission: { key: permission } } } } } },
+        disabledAt: true, authzVersion: true, displayName: true, theme: true,
+        permissionGrants: { select: { permission: { select: { key: true } } } },
+        roleGrants: { select: { role: { select: { key: true, permissions: {
+          select: { permission: { select: { key: true } } },
+        } } } } },
       } } },
     });
     if (!session || session.staff.disabledAt || session.authzVersion !== session.staff.authzVersion) return denied();
     const { roleGrants, permissionGrants } = session.staff;
-    if (!roleGrants.length && !permissionGrants.length) {
+    const permissions = new Set([...permissionGrants, ...roleGrants.flatMap(g => g.role.permissions)].map(p => p.permission.key));
+    if (!roleGrants.some(g => g.role.key === "super_admin")) permissions.delete("staff.roles.manage");
+    if (permission && !permissions.has(permission)) {
       await audit(db, session.staffId, action, "DENIED", "Permission missing");
       return denied();
     }
-    return { db, staffId: session.staffId };
+    return { db, staffId: session.staffId, permissions, displayName: session.staff.displayName, theme: session.staff.theme };
   } catch {
     return apiError({ code: "UNAVAILABLE", retryAfterSeconds: 60 });
   }

@@ -1,0 +1,299 @@
+import "server-only";
+import { z } from "zod";
+import type { Prisma } from "@matka/database";
+
+export class PlanError extends Error {}
+type Db = Prisma.TransactionClient;
+type Database = typeof import("@matka/database")["db"];
+
+const integer = z.int32();
+const nonNegativeInteger = integer.refine((value) => value >= 0, "Expected a non-negative integer");
+const date = z.union([z.date(), z.iso.datetime()]).transform((value) => new Date(value));
+
+export const planInput = z.object({
+  planId: z.uuid().optional(),
+  id: z.uuid().optional(),
+  code: z.string().trim().min(1).max(80).optional(),
+  name: z.string().trim().min(1).max(120),
+  originalMinor: integer.optional(),
+  original: z.number().positive().optional(),
+  amountMinor: integer.optional(),
+  priceMinor: integer.optional(),
+  discountBps: integer.optional(),
+  discountPercent: z.number().min(0).max(99.99).optional(),
+  durationDays: integer,
+  billingMethods: z
+    .array(z.enum(["PREPAID", "RECURRING"]))
+    .min(1)
+    .max(2)
+    .refine((values) => new Set(values).size === values.length),
+  hot: z.boolean().default(false),
+  displayOrder: nonNegativeInteger.optional(),
+  publishedAt: date.optional(),
+  retiredAt: date.nullable().optional(),
+});
+
+export type PlanInput = z.infer<typeof planInput>;
+
+/** Integer paise calculation. Half paise rounds up, with no floating output. */
+export function calculatePrice(originalMinor: number, discountBps: number) {
+  if (!Number.isSafeInteger(originalMinor) || originalMinor <= 0 || originalMinor > 2147483647)
+    throw new PlanError("Invalid list price");
+  if (!Number.isSafeInteger(discountBps) || discountBps < 0 || discountBps > 9999)
+    throw new PlanError("Invalid discount");
+  const amountMinor = Math.floor((originalMinor * (10000 - discountBps) + 5000) / 10000);
+  if (amountMinor <= 0 || amountMinor > originalMinor) throw new PlanError("Invalid selling price");
+  return amountMinor;
+}
+
+function pricing(input: PlanInput) {
+  const originalMinor =
+    input.originalMinor ??
+    (input.original === undefined ? undefined : Math.round(Number(input.original) * 100));
+  if (!originalMinor || !Number.isSafeInteger(originalMinor) || originalMinor <= 0)
+    throw new PlanError("List price must be a positive integer in minor units");
+  let discountBps =
+    input.discountBps ??
+    (input.discountPercent === undefined ? undefined : Math.round(input.discountPercent * 100));
+  const requestedAmount = input.amountMinor ?? input.priceMinor;
+  if (discountBps === undefined && requestedAmount !== undefined) {
+    if (!Number.isSafeInteger(requestedAmount) || requestedAmount <= 0 || requestedAmount > originalMinor)
+      throw new PlanError("Selling price must be positive and no greater than list price");
+    discountBps = Math.round(((originalMinor - requestedAmount) * 10000) / originalMinor);
+    return { originalMinor, discountBps, amountMinor: requestedAmount };
+  }
+  discountBps ??= 0;
+  const amountMinor = calculatePrice(originalMinor, discountBps);
+  return { originalMinor, discountBps, amountMinor };
+}
+
+function slug(name: string) {
+  return (
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 60) || "plan"
+  );
+}
+
+async function uniqueCode(db: Db, requested: string | undefined, name: string, id?: string) {
+  const base = slug(requested || name);
+  let code = base;
+  for (let suffix = 2; ; suffix += 1) {
+    const found = await db.plan.findUnique({ where: { code } });
+    if (!found || found.id === id) return code;
+    code = `${base}-${suffix}`;
+  }
+}
+
+async function currentVersion(db: Db, planId: string) {
+  return db.planVersion.findFirst({
+    where: { planId },
+    orderBy: { version: "desc" },
+  });
+}
+
+function offerBody(
+  input: PlanInput,
+  values: ReturnType<typeof pricing>,
+  planId: string,
+  versionId: string,
+  method: "PREPAID" | "RECURRING",
+  publishedAt: Date,
+) {
+  return {
+    planId,
+    planVersionId: versionId,
+    market: "IN",
+    currency: "INR",
+    amountMinor: values.amountMinor,
+    originalMinor: values.originalMinor,
+    discountBps: values.discountBps,
+    durationDays: input.durationDays,
+    billingMethod: method,
+    terms: {
+      billingMethod: method,
+      amountMinor: values.amountMinor,
+      originalMinor: values.originalMinor,
+      discountBps: values.discountBps,
+    },
+    publishedAt,
+    retiredAt: input.retiredAt ?? null,
+  };
+}
+
+export async function adminPlans(db: Db | Database) {
+  const plans = await db.plan.findMany({
+    include: {
+      versions: {
+        orderBy: { version: "desc" },
+        take: 1,
+        include: {
+          offers: {
+            where: { market: "IN", currency: "INR" },
+            orderBy: { billingMethod: "asc" },
+          },
+        },
+      },
+    },
+    orderBy: [{ displayOrder: "asc" }, { createdAt: "asc" }],
+  });
+  return {
+    items: plans.map((plan) => {
+      const version = plan.versions[0];
+      return {
+        planId: plan.id,
+        code: plan.code,
+        name: version?.name ?? plan.code,
+        version: version?.version ?? 0,
+        displayOrder: plan.displayOrder,
+        hot: plan.hot,
+        archived: Boolean(plan.archivedAt),
+        offers: (version?.offers ?? []).map((offer) => ({
+          offerVersion: offer.id,
+          billingMethod: offer.billingMethod,
+          amountMinor: offer.amountMinor,
+          originalMinor: offer.originalMinor || offer.amountMinor,
+          discountBps: offer.discountBps,
+          durationDays: offer.durationDays,
+          publishedAt: offer.publishedAt,
+          retiredAt: offer.retiredAt,
+        })),
+      };
+    }),
+  };
+}
+
+async function audit(tx: Db, staffId: string, action: string, resourceId: string | null, reason: string) {
+  await tx.staffAuditRecord.create({
+    data: {
+      actorStaffId: staffId,
+      action,
+      resourceType: "plan",
+      resourceId,
+      outcome: "SUCCESS",
+      reason,
+    },
+  });
+}
+
+export async function savePlan(db: Database, staffId: string, input: PlanInput) {
+  const planId = input.planId ?? input.id;
+  const values = pricing(input);
+  if (!Number.isSafeInteger(input.durationDays) || input.durationDays < 1 || input.durationDays > 36500)
+    throw new PlanError("Invalid duration");
+  const publishedAt = input.publishedAt ?? new Date();
+  if (input.retiredAt && input.retiredAt <= publishedAt)
+    throw new PlanError("Retirement must follow publication");
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('plans', 3))`;
+    let plan = planId ? await tx.plan.findUnique({ where: { id: planId } }) : null;
+    if (planId && !plan) throw new PlanError("Plan not found");
+    const names = await tx.planVersion.findMany({
+      where: planId ? { planId: { not: planId } } : undefined,
+      select: { name: true },
+    });
+    if (names.some((row) => row.name.trim().toLowerCase() === input.name.trim().toLowerCase()))
+      throw new PlanError("Plan name must be unique");
+    if (!plan) {
+      const count = await tx.plan.count();
+      plan = await tx.plan.create({
+        data: {
+          code: await uniqueCode(tx, input.code, input.name),
+          displayOrder: input.displayOrder ?? count,
+          hot: input.hot,
+        },
+      });
+    }
+    const previous = await currentVersion(tx, plan.id);
+    const version = (previous?.version ?? 0) + 1;
+    const versionRow = await tx.planVersion.create({
+      data: {
+        planId: plan.id,
+        version,
+        name: input.name,
+        terms: {
+          name: input.name,
+          durationDays: input.durationDays,
+          originalMinor: values.originalMinor,
+          discountBps: values.discountBps,
+          billingMethods: input.billingMethods,
+        },
+      },
+    });
+    await tx.offer.updateMany({
+      where: { planId: plan.id, OR: [{ retiredAt: null }, { retiredAt: { gt: publishedAt } }] },
+      data: { retiredAt: publishedAt },
+    });
+    for (const method of input.billingMethods)
+      await tx.offer.create({
+        data: offerBody(input, values, plan.id, versionRow.id, method, publishedAt),
+      });
+    if (plan.hot !== input.hot || input.displayOrder !== undefined) {
+      await tx.plan.update({
+        where: { id: plan.id },
+        data: {
+          ...(input.displayOrder === undefined ? {} : { displayOrder: input.displayOrder }),
+          hot: input.hot,
+        },
+      });
+    }
+    if (input.hot)
+      await tx.plan.updateMany({
+        where: { id: { not: plan.id }, archivedAt: null, hot: true },
+        data: { hot: false },
+      });
+    await audit(tx, staffId, planId ? "plans.update" : "plans.create", plan.id, "Plan version published");
+    return { planId: plan.id, version: versionRow.version };
+  });
+}
+
+export async function setPlanState(db: Database, staffId: string, planId: string, archived: boolean) {
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('plans', 3))`;
+    const plan = await tx.plan.findUnique({ where: { id: planId } });
+    if (!plan) throw new PlanError("Plan not found");
+    if (archived && !plan.archivedAt) {
+      const now = new Date();
+      const live = await tx.offer.count({
+        where: {
+          planId: { not: planId },
+          plan: { archivedAt: null },
+          publishedAt: { lte: now },
+          OR: [{ retiredAt: null }, { retiredAt: { gt: now } }],
+        },
+      });
+      if (!live) throw new PlanError("Keep at least one live plan");
+    }
+    const archivedAt = archived ? new Date() : null;
+    await tx.plan.update({
+      where: { id: planId },
+      data: { archivedAt, ...(archived ? { hot: false } : {}) },
+    });
+    await audit(
+      tx,
+      staffId,
+      archived ? "plans.archive" : "plans.restore",
+      planId,
+      archived ? "Plan archived" : "Plan restored",
+    );
+    return { planId, archived: Boolean(archivedAt) };
+  });
+}
+
+export async function reorderPlans(db: Database, staffId: string, order: string[]) {
+  if (!order.length || new Set(order).size !== order.length) throw new PlanError("Invalid plan order");
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('plans', 3))`;
+    const rows = await tx.plan.findMany({
+      where: { id: { in: order }, archivedAt: null },
+      select: { id: true },
+    });
+    if (rows.length !== order.length) throw new PlanError("Invalid plan order");
+    for (const [displayOrder, id] of order.entries())
+      await tx.plan.update({ where: { id }, data: { displayOrder } });
+    await audit(tx, staffId, "plans.reorder", null, "Plan display order updated");
+    return { order };
+  });
+}

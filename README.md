@@ -214,3 +214,9 @@ The startup command only checks configuration until a domain handler exists.
 Run `pnpm build`, then set DATABASE_URL for an isolated migrated database
 and run `pnpm --filter @matka/worker test:db`. Tests use unique topics and
 leave job records in that database. CI discards the container after testing.
+
+## Development workspace
+
+Open `/admin` with a provisioned staff identity and MFA. Publishers can inspect the library. Editing requires `catalogue.write`; include `catalogue.read` for the library tab. Support starts with masked lookup and session revocation. Only Super Admin has subscriber editing, suspension, complimentary grants and extensions by default. Assign these permissions individually through Staff access as needed. Role changes invalidate affected sessions.
+
+Open `/` and sign in with the configured local OTP to review pricing. After placing an order, use the simulated notification described above from a separate test sender. The pending page polls for server confirmation. Send success false to test retry, or true to see the receipt. Prototype artwork is served only with `MATKA_ENV=development`. Homepage revisions are drafts, including scheduled revisions. Artwork crops stay in the database pending CDN configuration.

@@ -44,8 +44,14 @@ export const pageInfo = z.strictObject({ limit, offset, nextOffset: offset.nulla
 export const plansResponse = z.strictObject({
   items: z.array(z.strictObject({
     offerVersion: z.string().min(1),
+    planId: z.uuid().optional(),
+    name: z.string().min(1).optional(),
+    durationDays: z.int().positive().optional(),
     amountMinor: z.int().nonnegative(),
+    originalMinor: z.int().nonnegative().optional(),
     currency: z.string().regex(/^[A-Z]{3}$/),
+    billingMethod: z.enum(["PREPAID", "RECURRING"]).optional(),
+    hot: z.boolean().optional(),
     eligible: z.boolean(),
   })),
   page: pageInfo,
