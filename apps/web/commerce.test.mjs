@@ -26,6 +26,7 @@ test("commerce checkout is quoted, idempotent, and grants once", async t => {
   const version = await fixtureDb.planVersion.create({ data: { planId: plan.id, version: 1, name: "Test plan", terms: { copy: "test-v1" } } });
   const offer = await fixtureDb.offer.create({ data: {
     planId: plan.id, planVersionId: version.id, market: "IN", currency: "INR", amountMinor: 9900,
+    originalMinor: 12000, discountBps: 1750,
     durationDays: 30, billingMethod: "PREPAID", terms: { copy: "test-v1" }, publishedAt: new Date(Date.now() - 1000),
   } });
 
@@ -45,7 +46,11 @@ test("commerce checkout is quoted, idempotent, and grants once", async t => {
   const loginOnly = await post("quotes", { offerId: offer.id }, { Cookie: "" });
   assert.equal(loginOnly.status, 403);
   const plans = await fetch(`${base}/api/v1/plans?limit=100`, { headers });
-  assert.ok((await plans.json()).items.some(item => item.offerVersion === offer.id));
+  const listed = (await plans.json()).items.find(item => item.offerVersion === offer.id);
+  assert.equal(listed.originalMinor, 12000);
+  assert.equal(listed.discountPercent, 17.5);
+  assert.equal(listed.savingsMinor, 2100);
+  assert.ok(new Date(listed.estimatedPaidThrough).getTime() > Date.now());
   const declaration = { copyVersion: "age-v1", declared: true };
   assert.equal((await post("age-declarations", { ...declaration, declared: false })).status, 400);
   assert.equal((await post("age-declarations", { ...declaration, copyVersion: "old" })).status, 400);
@@ -61,6 +66,11 @@ test("commerce checkout is quoted, idempotent, and grants once", async t => {
   });
   assert.equal((await post("orders", stale)).status, 400);
   const input = await makeOrder();
+  const quotePreview = await (await quote()).json();
+  assert.equal(quotePreview.originalMinor, 12000);
+  assert.equal(quotePreview.savingsMinor, 2100);
+  assert.equal(quotePreview.discountPercent, 17.5);
+  assert.ok(quotePreview.estimatedPaidThrough);
   const orders = await Promise.all([post("orders", input), post("orders", input)]);
   assert.deepEqual(orders.map(r => r.status).sort(), [200, 201]);
   const [order, replay] = await Promise.all(orders.map(r => r.json()));
@@ -81,6 +91,9 @@ test("commerce checkout is quoted, idempotent, and grants once", async t => {
   const results = await Promise.all(paid.map(r => r.json()));
   assert.deepEqual(results.map(r => r.duplicate).sort(), [false, true]);
   assert.ok(results.every(r => r.status === "PAID" && r.paidThrough));
+  const stacked = await (await quote()).json();
+  assert.equal(Date.parse(stacked.estimatedPaidThrough), Date.parse(results[0].paidThrough) + 30 * 86400000);
+  assert.equal(stacked.nextChargeAt, null);
   assert.equal((await notify({ ...event, eventId: randomUUID() })).status, 200);
   assert.equal(await fixtureDb.accessGrant.count({ where: { orderId: order.orderId } }), 1);
   assert.equal(await fixtureDb.job.count({ where: { topic: "receipt", key: `order:${order.orderId}` } }), 1);

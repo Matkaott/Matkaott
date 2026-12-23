@@ -19,8 +19,12 @@ type Plan = {
   durationDays?: number;
   amountMinor: number;
   originalMinor?: number;
+  savingsMinor?: number;
+  discountPercent?: number;
   currency: string;
   billingMethod?: "PREPAID" | "RECURRING";
+  estimatedPaidThrough?: string | null;
+  nextChargeAt?: string | null;
   hot?: boolean;
   eligible: boolean;
 };
@@ -31,6 +35,7 @@ type Order = {
   currency: string;
   offerVersion?: string;
   paidThrough?: string | null;
+  nextChargeAt?: string | null;
 };
 type ErrorPayload = { error?: { code?: string; retryAfterSeconds?: number } };
 
@@ -41,6 +46,15 @@ const money = (minor: number, code = "INR") =>
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   }).format(minor / 100);
+const indiaDate = (value: string | null | undefined) =>
+  value
+    ? new Intl.DateTimeFormat("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      }).format(new Date(value))
+    : "—";
 const planKey = (plan: Plan) => `${plan.planId ?? plan.offerVersion}:${plan.billingMethod ?? "PREPAID"}`;
 
 function Icon({ kind }: { kind: "play" | "arrow" | "lock" | "device" | "check" | "close" }) {
@@ -78,6 +92,7 @@ function Icon({ kind }: { kind: "play" | "arrow" | "lock" | "device" | "check" |
 }
 
 function apiMessage(status: number, payload: ErrorPayload) {
+  if (!status) return "Couldn’t connect. Check your connection and try again.";
   if (payload.error?.code === "RATE_LIMITED")
     return `Please wait ${payload.error.retryAfterSeconds ?? 30} seconds before trying again.`;
   if (payload.error?.code === "UNAVAILABLE")
@@ -94,7 +109,8 @@ async function requestJson<T>(
     ...init,
     cache: "no-store",
     headers: { ...(init?.body ? { "Content-Type": "application/json" } : {}), ...init?.headers },
-  });
+  }).catch(() => null);
+  if (!response) return { ok: false, status: 0, data: {} as T };
   return {
     ok: response.ok,
     status: response.status,
@@ -121,10 +137,18 @@ function Button({ children, className = "", ...props }: React.ButtonHTMLAttribut
 }
 
 export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean }) {
+  const [generation, restart] = useState(0);
+  const reset = useCallback(() => restart((value) => value + 1), []);
+  return <ViewerSession key={generation} isDevelopment={isDevelopment} reset={reset} />;
+}
+
+// A new session must not inherit a prior viewer's receipt, devices or declaration.
+function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset: () => void }) {
   const [stage, setStage] = useState<Stage>("login");
   const [phone, setPhone] = useState("");
   const [challengeId, setChallengeId] = useState("");
   const [otp, setOtp] = useState("");
+  const [retryPhone, setRetryPhone] = useState("");
   const [retryIn, setRetryIn] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -157,6 +181,22 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
     } else setStage(next.next);
     return next;
   }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    let current = true;
+    async function checkSession() {
+      const response = await fetch("/api/v1/session", { cache: "no-store" }).catch(() => null);
+      if (current && response?.status === 403) reset();
+    }
+    window.addEventListener("focus", checkSession);
+    window.addEventListener("pageshow", checkSession);
+    return () => {
+      current = false;
+      window.removeEventListener("focus", checkSession);
+      window.removeEventListener("pageshow", checkSession);
+    };
+  }, [session, reset]);
 
   const loadPlans = useCallback(async () => {
     const result = await requestJson<{ items?: Plan[] } | ErrorPayload>("/api/v1/plans?limit=20&offset=0");
@@ -199,22 +239,25 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
     return () => window.clearInterval(timer);
   }, [retryIn]);
 
-  const pollOrder = useCallback(async (id: string) => {
-    const result = await requestJson<Order | ErrorPayload>(`/api/v1/orders/${id}`);
-    if (!result.ok) {
-      if (result.status === 403) setStage("login");
-      return;
-    }
-    const next = result.data as Order;
-    setOrder(next);
-    if (next.status === "PAID") {
-      if (pollRef.current) clearInterval(pollRef.current);
-      setStage("receipt");
-    } else if (next.status === "FAILED") {
-      if (pollRef.current) clearInterval(pollRef.current);
-      setStage("failed");
-    }
-  }, []);
+  const pollOrder = useCallback(
+    async (id: string) => {
+      const result = await requestJson<Order | ErrorPayload>(`/api/v1/orders/${id}`);
+      if (!result.ok) {
+        if (result.status === 403) reset();
+        return;
+      }
+      const next = result.data as Order;
+      setOrder(next);
+      if (next.status === "PAID") {
+        if (pollRef.current) clearInterval(pollRef.current);
+        setStage("receipt");
+      } else if (next.status === "FAILED") {
+        if (pollRef.current) clearInterval(pollRef.current);
+        setStage("failed");
+      }
+    },
+    [reset],
+  );
   useEffect(() => {
     if (stage !== "pending" || !orderId) return;
     void pollOrder(orderId);
@@ -229,8 +272,9 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
     if (stage === "login" && phone.length) document.getElementById("phone")?.focus();
   }, [stage, phone.length]);
 
-  async function sendOtp(event: React.FormEvent) {
-    event.preventDefault();
+  const waiting = retryPhone === phone && retryIn > 0;
+  async function sendOtp() {
+    if (busy || waiting) return;
     const digits = phone.replace(/\D/g, "");
     if (digits.length !== 10) {
       setError("Enter a valid 10-digit mobile number.");
@@ -238,16 +282,29 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
     }
     setBusy(true);
     setError("");
+    setNotice("");
     const result = await requestJson<{ challengeId?: string; retryAfterSeconds?: number } & ErrorPayload>(
       "/api/v1/otp/challenges",
       { method: "POST", body: JSON.stringify({ phone: `+91${digits}` }) },
     );
     setBusy(false);
+    setRetryPhone(digits);
     if (!result.ok || !result.data.challengeId) {
-      setError(apiMessage(result.status, result.data));
+      setRetryIn(result.data.error?.retryAfterSeconds ?? 0);
+      setError(
+        result.status === 503
+          ? "We couldn’t send the code. Please try again."
+          : apiMessage(result.status, result.data),
+      );
+      setOtp("");
+      setChallengeId("");
+      setStage("login");
       return;
     }
-    setNotice("");
+    if (stage === "otp") {
+      setNotice("A new code is on its way.");
+      document.getElementById("otp")?.focus();
+    }
     setChallengeId(result.data.challengeId);
     setRetryIn(result.data.retryAfterSeconds ?? 30);
     setOtp("");
@@ -276,25 +333,6 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
       return;
     }
     await loadSession();
-  }
-  async function resendOtp() {
-    if (retryIn > 0) return;
-    setBusy(true);
-    setError("");
-    const result = await requestJson<{ challengeId?: string; retryAfterSeconds?: number } & ErrorPayload>(
-      "/api/v1/otp/challenges",
-      { method: "POST", body: JSON.stringify({ phone: `+91${phone.replace(/\D/g, "")}` }) },
-    );
-    setBusy(false);
-    if (!result.ok || !result.data.challengeId) {
-      setError(apiMessage(result.status, result.data));
-      return;
-    }
-    setChallengeId(result.data.challengeId);
-    setRetryIn(result.data.retryAfterSeconds ?? 30);
-    setOtp("");
-    setNotice("A new code is on its way.");
-    document.getElementById("otp")?.focus();
   }
   async function replaceDevice() {
     if (!removeId) return;
@@ -334,6 +372,10 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
     const quoteResponse = await requestJson<
       { quoteId?: string; amountMinor?: number; currency?: string } & ErrorPayload
     >("/api/v1/quotes", { method: "POST", body: JSON.stringify({ offerId: selected.offerVersion }) });
+    if (quoteResponse.status === 403) {
+      reset();
+      return;
+    }
     if (
       !quoteResponse.ok ||
       !quoteResponse.data.quoteId ||
@@ -355,6 +397,10 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
       "/api/v1/age-declarations",
       { method: "POST", body: JSON.stringify({ copyVersion: "age-v1", declared: true }) },
     );
+    if (declaration.status === 403) {
+      reset();
+      return;
+    }
     if (!declaration.ok || !declaration.data.declarationId) {
       setBusy(false);
       setError(apiMessage(declaration.status, declaration.data));
@@ -373,6 +419,10 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
       }),
     });
     setBusy(false);
+    if (orderResponse.status === 403) {
+      reset();
+      return;
+    }
     if (!orderResponse.ok) {
       if (orderResponse.status === 400) {
         setAgeConfirmed(false);
@@ -408,18 +458,13 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
     setNotice("Device removed. It can no longer watch on this account.");
   }
   async function logout() {
-    await requestJson("/api/v1/logout", { method: "POST" });
-    setSession(null);
-    setDevices([]);
-    setPlans([]);
-    setSelectedKey("");
-    setStage("login");
-    setPhone("");
-    setOtp("");
-    setNotice("");
+    const result = await requestJson("/api/v1/logout", { method: "POST" });
+    if (result.ok) reset();
+    else setError("Sign out failed. Try again.");
   }
   const phoneLabel = `+91 ••••••${phone.slice(-4)}`;
 
+  const chargeLabel = isDevelopment ? "Next simulated charge" : "Estimated next charge";
   const viewerClass = isDevelopment ? "matkaViewer matkaDevelopment" : "matkaViewer";
   if (stage === "login" || stage === "otp" || stage === "replace")
     return (
@@ -439,7 +484,12 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
                 <em>staying up for.</em>
               </h2>
               <p className="matkaLead">Sign in to watch Matka originals, films and series made for adults.</p>
-              <form onSubmit={sendOtp}>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void sendOtp();
+                }}
+              >
                 <label htmlFor="phone">Mobile number</label>
                 <div className="matkaInputGroup">
                   <span>+91</span>
@@ -450,12 +500,17 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
                     autoComplete="tel-national"
                     maxLength={10}
                     value={phone}
-                    onChange={(event) => setPhone(event.target.value.replace(/\D/g, "").slice(0, 10))}
+                    onChange={(event) => {
+                      setError("");
+                      setPhone(event.target.value.replace(/\D/g, "").slice(0, 10));
+                    }}
                     placeholder="10-digit mobile number"
                   />
                 </div>
-                <Button className="matkaPrimary" disabled={busy}>
-                  {busy ? (
+                <Button className="matkaPrimary" disabled={busy || waiting}>
+                  {waiting ? (
+                    `Try again in ${retryIn}s`
+                  ) : busy ? (
                     "Sending code…"
                   ) : (
                     <>
@@ -525,7 +580,7 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
                 </Button>
               </form>
               <div className="matkaOtpLinks">
-                <button type="button" onClick={resendOtp} disabled={retryIn > 0 || busy}>
+                <button type="button" onClick={() => void sendOtp()} disabled={retryIn > 0 || busy}>
                   {retryIn > 0 ? `Resend in ${retryIn}s` : "Resend code"}
                 </button>
                 <span>·</span>
@@ -651,6 +706,9 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
                 ? "Your access starts as soon as the payment is confirmed."
                 : "All plans include the full Matka library and two signed-in devices."}
             </p>
+            {isDevelopment && (
+              <p className="matkaSimulatedNote">Test mode · INR prices · payments are simulated.</p>
+            )}
           </div>
           {!checkout && (
             <div className="matkaPlanGrid">
@@ -675,14 +733,30 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
                     <span className="matkaPlanName">{plan.name ?? "Matka access"}</span>
                     {plan.hot && <span className="matkaHot">Most loved</span>}
                   </span>
-                  <span className="matkaPlanPrice">{money(plan.amountMinor, plan.currency)}</span>
+                  <span className="matkaPlanPrice">
+                    {money(plan.amountMinor, plan.currency)}
+                    {plan.originalMinor && plan.originalMinor > plan.amountMinor && (
+                      <s>{money(plan.originalMinor, plan.currency)}</s>
+                    )}
+                  </span>
                   <span className="matkaPlanMeta">
                     {plan.durationDays ? `${plan.durationDays} days` : "Full library access"} ·{" "}
                     {plan.billingMethod === "RECURRING" ? "Auto-renew" : "Prepaid"}
                   </span>
-                  {plan.originalMinor && plan.originalMinor > plan.amountMinor && (
+                  {(plan.savingsMinor ?? 0) > 0 && (
                     <span className="matkaSavings">
-                      Save {money(plan.originalMinor - plan.amountMinor, plan.currency)}
+                      {plan.discountPercent ? `${plan.discountPercent}% off · ` : ""}
+                      Save {money(plan.savingsMinor ?? 0, plan.currency)}
+                    </span>
+                  )}
+                  {plan.estimatedPaidThrough && (
+                    <span className="matkaPlanEstimate">
+                      Estimated access through {indiaDate(plan.estimatedPaidThrough)}
+                    </span>
+                  )}
+                  {plan.billingMethod === "RECURRING" && plan.nextChargeAt && (
+                    <span className="matkaPlanEstimate">
+                      {chargeLabel} {indiaDate(plan.nextChargeAt)}
                     </span>
                   )}
                   {!plan.eligible && (
@@ -709,8 +783,25 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
                 </div>
                 <strong>
                   {money(quote?.amountMinor ?? selected.amountMinor, quote?.currency ?? selected.currency)}
+                  {selected.originalMinor && selected.originalMinor > selected.amountMinor && (
+                    <s>{money(selected.originalMinor, selected.currency)}</s>
+                  )}
                 </strong>
               </div>
+              {(selected.savingsMinor ?? 0) > 0 && (
+                <p className="matkaCheckoutSavings">
+                  {selected.discountPercent ? `${selected.discountPercent}% off · ` : ""}
+                  You save {money(selected.savingsMinor ?? 0, selected.currency)}
+                </p>
+              )}
+              {selected.estimatedPaidThrough && (
+                <p className="matkaCheckoutDates">
+                  Estimated access through {indiaDate(selected.estimatedPaidThrough)}
+                  {selected.billingMethod === "RECURRING" && selected.nextChargeAt
+                    ? ` · ${chargeLabel} ${indiaDate(selected.nextChargeAt)}`
+                    : " · No automatic renewal"}
+                </p>
+              )}
               <label className="matkaAgeCheck">
                 <input
                   type="checkbox"
@@ -720,11 +811,8 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
                 <span>I confirm that I am 18 years old or older.</span>
               </label>
               <p className="matkaTermsCopy">
-                By continuing, you accept the plan terms and the{" "}
-                {selected.billingMethod === "RECURRING"
-                  ? "recurring renewal and cancellation terms"
-                  : "prepaid access terms"}
-                . You will see a receipt after payment confirmation.
+                By continuing, you accept the published offer terms.
+                {isDevelopment && " This payment is simulated. No real charge will be made."}
               </p>
             </section>
           )}
@@ -745,7 +833,13 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
         <div className="matkaStickyBar">
           <div>
             <small>
-              {checkout ? "Total today" : selected ? `${selected.name ?? "Plan"} selected` : "Choose a plan"}
+              {checkout
+                ? isDevelopment
+                  ? "Simulated total today"
+                  : "Total today"
+                : selected
+                  ? `${selected.name ?? "Plan"} selected`
+                  : "Choose a plan"}
             </small>
             <strong>
               {selected
@@ -758,7 +852,13 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
             disabled={!selected || (checkout && !ageConfirmed) || busy}
             onClick={checkout ? createOrder : beginCheckout}
           >
-            {busy ? "Securing your order…" : checkout ? "Continue to payment" : "Continue"}{" "}
+            {busy
+              ? "Securing your order…"
+              : checkout
+                ? isDevelopment
+                  ? "Simulate payment"
+                  : "Continue to payment"
+                : "Continue"}{" "}
             <Icon kind="arrow" />
           </Button>
         </div>
@@ -856,16 +956,14 @@ export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean })
             </span>
             <span>
               <small>Access through</small>
-              <strong>
-                {order?.paidThrough
-                  ? new Date(order.paidThrough).toLocaleDateString("en-IN", {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                    })
-                  : "Active"}
-              </strong>
+              <strong>{order?.paidThrough ? indiaDate(order.paidThrough) : "Active"}</strong>
             </span>
+            {order?.nextChargeAt && (
+              <span>
+                <small>{chargeLabel}</small>
+                <strong>{indiaDate(order.nextChargeAt)}</strong>
+              </span>
+            )}
           </div>
           <Button
             className="matkaPrimary"

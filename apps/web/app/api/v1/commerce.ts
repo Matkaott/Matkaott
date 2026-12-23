@@ -65,16 +65,31 @@ export async function paidThrough(
 
 const day = 86400000;
 
+function offerPreview(offer: {
+  amountMinor: number; originalMinor: number; discountBps: number; durationDays: number; billingMethod: string;
+}, startsAt: Date) {
+  const end = new Date(startsAt.getTime() + offer.durationDays * day).toISOString();
+  const originalMinor = Math.max(offer.originalMinor || offer.amountMinor, offer.amountMinor);
+  return {
+    estimatedPaidThrough: end,
+    nextChargeAt: offer.billingMethod === "RECURRING" ? end : null,
+    originalMinor,
+    savingsMinor: originalMinor - offer.amountMinor,
+    discountPercent: offer.discountBps / 100,
+  };
+}
+
 async function purchaseState(tx: Tx, accountId: string, now: Date) {
   const cap = Number(process.env.MATKA_MAX_PREPAID_DAYS ?? 395);
   const through = await paidThrough(tx, accountId, now);
   const remaining = through ? Math.ceil((through.getTime() - now.getTime()) / day) : 0;
   const renewing = await tx.subscription.findFirst({ where: { accountId, status: "ACTIVE" } });
   const pending = await tx.order.findFirst({ where: { accountId, status: "PENDING" } });
-  return (offer: { durationDays: number; billingMethod: string }) =>
+  const eligible = (offer: { durationDays: number; billingMethod: string }) =>
     !renewing && !pending && (offer.billingMethod === "RECURRING"
       ? remaining === 0
       : Number.isSafeInteger(cap) && remaining + offer.durationDays <= cap);
+  return { eligible, startsAt: through ?? now };
 }
 
 export async function listPlans(request: Request) {
@@ -88,7 +103,7 @@ export async function listPlans(request: Request) {
     if (!accountId) return response({ items: [], page: { limit, offset, nextOffset: null } });
     const db = await database();
     const now = new Date();
-    const eligible = await purchaseState(db, accountId, now);
+    const { eligible, startsAt } = await purchaseState(db, accountId, now);
     // Select across all pages so the two billing methods cannot both carry the badge.
     const badge = await db.offer.findFirst({
       where: { ...active(now), plan: { archivedAt: null, hot: true } },
@@ -106,7 +121,7 @@ export async function listPlans(request: Request) {
       name: offer.planVersion.name,
       durationDays: offer.durationDays,
       amountMinor: offer.amountMinor,
-      originalMinor: offer.originalMinor || offer.amountMinor,
+      ...offerPreview(offer, startsAt),
       currency: offer.currency,
       billingMethod: offer.billingMethod,
       hot: offer.id === badge?.id,
@@ -127,11 +142,16 @@ export async function createQuote(request: Request) {
     const db = await database();
     const now = new Date();
     const offer = await db.offer.findFirst({ where: { id: input.data.offerId, ...active(now) } });
-    if (!offer || !(await purchaseState(db, accountId, now))(offer)) return invalid();
+    if (!offer) return invalid();
+    const { eligible, startsAt } = await purchaseState(db, accountId, now);
+    if (!eligible(offer)) return invalid();
     const expiresAt = new Date(now.getTime() + 600000);
     const { amountMinor, currency } = offer;
     const quote = await db.priceQuote.create({ data: { accountId, offerId: offer.id, amountMinor, currency, expiresAt } });
-    return response({ quoteId: quote.id, offerVersion: offer.id, amountMinor, currency, expiresAt }, 201);
+    return response({
+      quoteId: quote.id, offerVersion: offer.id, amountMinor, currency, expiresAt,
+      ...offerPreview(offer, startsAt),
+    }, 201);
   } catch { return unavailable(); }
 }
 
@@ -150,10 +170,12 @@ export async function createAgeDeclaration(request: Request) {
 }
 
 function orderBody(order: Order) {
+  const paid = order.accessGrant?.endsAt ?? null;
   return {
     orderId: order.id, status: order.status, amountMinor: order.amountMinor, currency: order.currency,
     offerVersion: order.offerVersion, createdAt: order.createdAt, paidAt: order.paidAt,
-    paidThrough: order.accessGrant?.endsAt ?? null, attemptId: order.paymentAttempts[0]?.id,
+    paidThrough: paid, nextChargeAt: paid && order.billingMethod === "RECURRING" ? paid : null,
+    attemptId: order.paymentAttempts[0]?.id,
   };
 }
 
@@ -188,7 +210,7 @@ export async function createOrder(request: Request) {
       if (!quote) return invalid();
       const { offer } = quote;
       if (offer.amountMinor !== quote.amountMinor || offer.currency !== quote.currency ||
-          offer.planId !== offer.planVersion.planId || !(await purchaseState(tx, accountId, now))(offer)) return invalid();
+          offer.planId !== offer.planVersion.planId || !(await purchaseState(tx, accountId, now)).eligible(offer)) return invalid();
       const declaration = await tx.ageDeclaration.findFirst({
         where: { id: ageDeclarationId, accountId, declared: true, copyVersion: "age-v1" },
       });

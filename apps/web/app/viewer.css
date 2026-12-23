@@ -570,9 +570,18 @@ body:has(.matkaViewer){margin:0}
   font-weight: 800;
   letter-spacing: -0.05em;
 }
+.matkaPlanPrice s,
+.matkaCheckoutOffer strong s {
+  margin-left: 8px;
+  color: #8e8177;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
 .matkaPlanMeta,
 .matkaUnavailable,
-.matkaSavings {
+.matkaSavings,
+.matkaPlanEstimate {
   display: block;
   margin-top: 7px;
   color: #aa9c90;
@@ -583,6 +592,20 @@ body:has(.matkaViewer){margin:0}
 }
 .matkaUnavailable {
   color: #de9d90;
+}
+.matkaSimulatedNote {
+  color: var(--gold);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+.matkaCheckoutSavings,
+.matkaCheckoutDates {
+  margin: 12px 0 0;
+  color: #c4dfae;
+  font-size: 12px;
+}
+.matkaCheckoutDates {
+  color: #aa9c90;
 }
 .matkaRadio {
   position: absolute;

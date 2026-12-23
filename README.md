@@ -226,3 +226,20 @@ Open `/` and sign in with the configured local OTP to review pricing. After plac
 In development, open Home after simulated payment. The sample catalogue uses the twelve prototype posters. Search by title, genre or cast, filter by format and open a card to inspect its details. My List is local to the preview and resets on reload. No sample item starts playback or writes viewing history.
 
 In the staff Homepage editor, choose Preview draft to test unsaved rows at a local time, phone width or with a returning sample viewer. Manual filters accept comma-separated sample IDs 1–12 in poster order. Rankings and viewer activity are examples. No draft is published to viewers.
+
+### Subscriber browser regression
+
+Use the isolated test database and both database URLs from the database tests above.
+Run these commands after migrations with the development defaults.
+
+```sh
+pnpm build
+pnpm --filter @matka/web exec playwright-core install --only-shell chromium
+pnpm --filter @matka/web test:browser
+```
+
+The Chromium test creates disposable subscriber and offer data and sends simulated
+payment notifications locally. Dates before payment are estimates in India time.
+For manual OTP failure testing in development, set MATKA_MOCK_SMS=reject.
+A rejected code cannot be used. Unset the flag and wait for the 30-second
+cooldown before retrying the same number.

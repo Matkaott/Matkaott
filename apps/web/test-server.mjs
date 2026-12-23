@@ -22,6 +22,10 @@ export async function staffServer(t, roleKey = "super_admin") {
       expiresAt: new Date(Date.now() + 3600000),
     },
   });
+  return { base: await webServer(t), cookie: `__Host-matka-staff=${token}`, staffId: staff.id };
+}
+
+export async function webServer(t) {
   const app = next({ dev: false });
   await app.prepare();
   const server = createServer(app.getRequestHandler());
@@ -31,9 +35,5 @@ export async function staffServer(t, roleKey = "super_admin") {
     await app.close();
     await fixtureDb.$disconnect();
   });
-  return {
-    base: `http://127.0.0.1:${server.address().port}`,
-    cookie: `__Host-matka-staff=${token}`,
-    staffId: staff.id,
-  };
+  return `http://127.0.0.1:${server.address().port}`;
 }
