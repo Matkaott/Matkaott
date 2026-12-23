@@ -55,21 +55,22 @@ export async function verify(request: Request, id: string, code: string) {
       where: { phone: row.phone }, create: { phone: row.phone }, update: {}, select: { id: true },
     });
     const current = cookieDigest(request, sessionCookie);
-    if (current) {
-      await tx.deviceSession.updateMany({
-        where: { accountId, tokenDigest: current, revokedAt: null }, data: { revokedAt: now },
-      });
-    }
     const devices = await tx.deviceSession.findMany({
       where: { accountId, revokedAt: null, expiresAt: { gt: now } },
-      select: { id: true, deviceLabel: true, createdAt: true }, orderBy: { createdAt: "asc" },
+      select: { id: true, deviceLabel: true, createdAt: true, tokenDigest: true }, orderBy: { createdAt: "asc" },
     });
-    const replacement = devices.length >= 2 ? newToken() : null;
+    const returning = devices.find(device => device.tokenDigest === current);
+    const replacement = devices.length >= 2 && !returning ? newToken() : null;
     await tx.loginChallenge.update({ where: { id }, data: {
       accountId, consumedAt: now, replacementDigest: replacement?.digest,
       replacementIds: replacement ? devices.map(device => device.id) : [],
     } });
-    if (!replacement) return issue(tx, accountId, now);
+    if (!replacement) {
+      if (returning) {
+        await tx.deviceSession.update({ where: { id: returning.id }, data: { revokedAt: now } });
+      }
+      return issue(tx, accountId, now);
+    }
     const response = reply({
       next: "replace",
       devices: devices.map(device => ({

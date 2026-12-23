@@ -140,7 +140,8 @@ use `Cache-Control: no-store`.
   After five wrong guesses, expiry, supersession or consumption, verification
   fails. Mock verification is development-only. Success returns next = plans
   or home and rotates the 30-day secure, HTTP-only viewer cookie.
-  At the two-device limit the response instead contains next = replace,
+  A returning browser with an active cookie rotates only its own session,
+  including at the two-device limit. For a third browser the response contains next = replace,
   safe device labels, sign-in times and a five-minute replacement cookie.
   Cancel by discarding the prompt. No existing session changes until
   `POST /api/v1/devices/replace` accepts a listed deviceId with that cookie.

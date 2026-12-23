@@ -99,6 +99,7 @@ test("simultaneous requests share a cooldown and resends supersede old codes", a
   const prompt = await pending.json();
   assert.equal(prompt.next, "replace");
   assert.equal(prompt.devices.length, 2);
+  assert.ok(prompt.devices.every(device => !("tokenDigest" in device)));
   assert.equal((await active()).length, 2);
   assert.equal((await post("devices/replace", { deviceId: prompt.devices[0].id }, firstCookie)).status, 403);
   const replace = deviceId => post("devices/replace", { deviceId }, cookieOf(pending));
@@ -111,6 +112,10 @@ test("simultaneous requests share a cooldown and resends supersede old codes", a
   await fixtureDb.accessGrant.create({ data: {
     accountId, startsAt: new Date(Date.now() - 1000), endsAt: new Date(Date.now() + 60000), reason: "MANUAL",
   } });
-  const renewed = await verify(await seed(), "123456", cookieOf(results.find(r => r.ok)));
+  const returning = cookieOf(results.find(r => r.ok));
+  const other = (await active()).find(device => device.tokenDigest !== digest(returning));
+  const renewed = await verify(await seed(), "123456", returning);
   assert.deepEqual(await renewed.json(), { next: "home" });
+  assert.deepEqual((await active()).map(device => device.tokenDigest).sort(),
+    [other.tokenDigest, digest(cookieOf(renewed))].sort());
 });
