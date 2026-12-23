@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "migrate": "prisma migrate deploy",
     "test": "node --test connection.test.mjs",
-    "test:db": "node --test database.test.mjs"
+    "test:db": "node --test database.test.mjs catalogue.test.mjs"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",

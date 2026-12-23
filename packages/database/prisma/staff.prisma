@@ -1,0 +1,121 @@
+model StaffIdentity {
+  id               String                 @id @default(uuid()) @db.Uuid
+  email            String                 @unique
+  displayName      String
+  passwordDigest   String
+  mfaEnabled       Boolean                @default(true)
+  mfaSecret        String?
+  authzVersion     Int                    @default(1)
+  createdAt        DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime               @updatedAt @db.Timestamptz(3)
+  disabledAt       DateTime?              @db.Timestamptz(3)
+  roleGrants       StaffRoleGrant[]
+  permissionGrants StaffPermissionGrant[]
+  sessions         StaffSession[]
+  mfaChallenges    StaffMfaChallenge[]
+  auditRecords     StaffAuditRecord[]
+}
+
+model StaffRole {
+  id          String                @id @default(uuid()) @db.Uuid
+  key         String                @unique
+  name        String
+  description String
+  builtIn     Boolean               @default(false)
+  createdAt   DateTime              @default(now()) @db.Timestamptz(3)
+  grants      StaffRoleGrant[]
+  permissions StaffRolePermission[]
+}
+
+model StaffPermission {
+  id          String                 @id @default(uuid()) @db.Uuid
+  key         String                 @unique
+  description String
+  createdAt   DateTime               @default(now()) @db.Timestamptz(3)
+  roles       StaffRolePermission[]
+  grants      StaffPermissionGrant[]
+}
+
+model StaffRoleGrant {
+  staffId   String        @db.Uuid
+  roleId    String        @db.Uuid
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+  staff     StaffIdentity @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  role      StaffRole     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([staffId, roleId])
+  @@index([roleId])
+}
+
+model StaffRolePermission {
+  roleId       String          @db.Uuid
+  permissionId String          @db.Uuid
+  createdAt    DateTime        @default(now()) @db.Timestamptz(3)
+  role         StaffRole       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   StaffPermission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+}
+
+model StaffPermissionGrant {
+  staffId      String          @db.Uuid
+  permissionId String          @db.Uuid
+  createdAt    DateTime        @default(now()) @db.Timestamptz(3)
+  staff        StaffIdentity   @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  permission   StaffPermission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([staffId, permissionId])
+  @@index([permissionId])
+}
+
+model StaffSession {
+  id           String        @id @default(uuid()) @db.Uuid
+  staffId      String        @db.Uuid
+  tokenDigest  String        @unique
+  authzVersion Int
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  expiresAt    DateTime      @db.Timestamptz(3)
+  lastSeenAt   DateTime      @default(now()) @db.Timestamptz(3)
+  revokedAt    DateTime?     @db.Timestamptz(3)
+  staff        StaffIdentity @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([staffId, revokedAt, expiresAt])
+}
+
+model StaffMfaChallenge {
+  id           String        @id @default(uuid()) @db.Uuid
+  staffId      String        @db.Uuid
+  authzVersion Int
+  usedStep     Int?
+  attempts     Int           @default(0)
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  expiresAt    DateTime      @db.Timestamptz(3)
+  consumedAt   DateTime?     @db.Timestamptz(3)
+  staff        StaffIdentity @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@unique([staffId, usedStep])
+  @@index([staffId, createdAt])
+}
+
+enum StaffAuditOutcome {
+  SUCCESS
+  DENIED
+  FAILURE
+}
+
+model StaffAuditRecord {
+  id           String            @id @default(uuid()) @db.Uuid
+  actorStaffId String?           @db.Uuid
+  action       String
+  resourceType String
+  resourceId   String?
+  reason       String
+  outcome      StaffAuditOutcome
+  metadata     Json?
+  createdAt    DateTime          @default(now()) @db.Timestamptz(3)
+  actor        StaffIdentity?    @relation(fields: [actorStaffId], references: [id], onDelete: SetNull)
+
+  @@index([actorStaffId, createdAt])
+  @@index([resourceType, resourceId, createdAt])
+}

@@ -9,8 +9,8 @@ pnpm dev
 ```
 
 Open http://localhost:3000 for the viewer. The same Next.js App Router app
-denies GET /admin with an uncached 403 pending staff authentication and
-authorization. No staff data or actions are available.
+protects /admin with a separate staff session and server-side permissions.
+See [staff authentication and roles](.docs/staff-auth.md).
 
 The worker emits one JSON startup event and exits. Development watch mode
 restarts it on source changes. No production job topics are registered yet.
@@ -109,6 +109,17 @@ Run test:db on an isolated test database only. CI provisions a disposable
 PostgreSQL container, applies migrations twice and checks these permissions.
 The job migration also upgrades databases with just the initial Account table.
 
+After `pnpm build`, set DATABASE_URL and MIGRATION_DATABASE_URL for the
+same disposable database and run the integration suites together.
+
+```sh
+pnpm --filter @matka/database --filter @matka/worker --filter @matka/web test:db
+```
+
+The web tests use the migration role only to prepare and inspect fixtures.
+The application runs as matka_app. Never supply the migration URL to a deployed
+web or worker process. Test records remain until the database is discarded.
+
 ## API v1
 
 Import the Zod schemas and inferred types from `@matka/contracts/v1` in
@@ -124,16 +135,23 @@ use `Cache-Control: no-store`.
   A 201 response includes challengeId and retryAfterSeconds. Challenges
   expire in five minutes. A resend supersedes the previous challenge.
   Allow 30 seconds between requests and three per number per rolling
-  15 minutes. Run `pnpm --filter @matka/web test:db` after building with
-  a migrated disposable database available at test time. Verification
-  and session issuance are tracked in #28. Test challenges remain in the
-  disposable database until it is discarded.
+  15 minutes.
+- `POST /api/v1/otp/verify` takes the challengeId and six-digit code as JSON.
+  After five wrong guesses, expiry, supersession or consumption, verification
+  fails. Mock verification is development-only. Success returns next = plans
+  or home and rotates the 30-day secure, HTTP-only viewer cookie.
+  At the two-device limit the response instead contains next = replace,
+  safe device labels, sign-in times and a five-minute replacement cookie.
+  Cancel by discarding the prompt. No existing session changes until
+  `POST /api/v1/devices/replace` accepts a listed deviceId with that cookie.
+  The replacement cookie grants no access to subscriber APIs.
 - `GET /api/v1/plans?limit=20&offset=0` returns `items` and a `page` with
   limit, offset and nextOffset. Pass nextOffset as offset until it is null.
   Defaults are 20 and 0. Supply each parameter once using unsigned decimal
-  integers, with a limit of 1–100. The list is empty pending offer publishing.
-- `POST /api/v1/admin/uploads` denies all grants until staff authorization
-  is available. Caller-supplied roles have no authority.
+  integers, with a limit of 1–100. Only signed-in viewers can see prices.
+- `POST /api/v1/admin/uploads` checks the media.upload permission. Authorized
+  requests receive 503 until the upload provider is connected. Caller-supplied
+  roles have no authority.
 
 Handled errors use `{"error":{"code":"INVALID_REQUEST"}}`. Correct invalid
 requests (400), obtain permission for FORBIDDEN (403), and surface
@@ -144,6 +162,32 @@ The delay convention does not itself implement rate limiting.
 
 Run `pnpm exec turbo test --filter=@matka/web` to build and check API
 responses, permissions, retry headers and the server-only import boundary.
+
+## Development checkout
+
+Use fictional data in an isolated development database. The integration
+test in [commerce.test.mjs](apps/web/commerce.test.mjs) creates a plan,
+version and INR offer. The runtime can read those terms but cannot edit them.
+The simulation uses the proposed 395-day prepaid cap unless overridden by
+MATKA_MAX_PREPAID_DAYS. No prices, commercial policies or declarations
+are approved for live use by this configuration.
+
+1. Send the viewer session cookie with requests. Pass the offerVersion from
+   `GET /api/v1/plans` as offerId to `POST /api/v1/quotes`. Quotes last ten minutes.
+2. After explicit confirmation of “I confirm that I am 18 years old or older.”
+   send `{"copyVersion":"age-v1","declared":true}` to `POST /api/v1/age-declarations`.
+   This records the test declaration only.
+3. Send offerId, quoteId, ageDeclarationId and a stable requestKey to
+   `POST /api/v1/orders`. Replay the same request after an uncertain result.
+   Use `GET /api/v1/orders/{orderId}` to check the status.
+4. Set MATKA_TEST_PAYMENT_SECRET to a private test value on the development
+   server and test sender only. Send it in X-Test-Payment-Secret to
+   `POST /api/v1/payments/simulated/notify` with JSON fields orderId, attemptId,
+   eventId, amountMinor, currency and success. The browser never receives
+   this secret. Repeated success events cannot add paid time twice.
+
+The simulator records initial recurring subscriptions. It performs no real
+charges, mandate changes or renewals. The receipt job stays queued.
 
 ## Transactional jobs
 

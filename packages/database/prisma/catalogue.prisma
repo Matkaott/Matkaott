@@ -1,0 +1,117 @@
+enum TitleFormat {
+  SERIES
+  MOVIE
+  SHORT_FILM
+}
+
+enum TitleState {
+  DRAFT
+  REVIEW
+  READY
+  SCHEDULED
+  PUBLISHED
+  WITHDRAWN
+}
+
+enum AssetState {
+  PENDING
+  UPLOADING
+  PROCESSING
+  READY
+  FAILED
+  WITHDRAWN
+}
+
+model Title {
+  id           String          @id @default(uuid()) @db.Uuid
+  name         String
+  format       TitleFormat
+  synopsis     String?
+  rating       String?
+  ratingAdvice String?
+  artwork      Json?
+  state        TitleState      @default(DRAFT)
+  createdAt    DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
+  seasons      Season[]
+  trailers     Trailer[]
+  assets       PlayableAsset[]
+  rights       TitleRight[]
+
+  @@index([state, createdAt])
+}
+
+model Season {
+  id        String    @id @default(uuid()) @db.Uuid
+  titleId   String    @db.Uuid
+  title     Title     @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  number    Int
+  name      String?
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+  episodes  Episode[]
+
+  @@unique([titleId, number])
+}
+
+model Episode {
+  id        String          @id @default(uuid()) @db.Uuid
+  seasonId  String          @db.Uuid
+  season    Season          @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  number    Int
+  name      String?
+  synopsis  String?
+  createdAt DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
+  assets    PlayableAsset[]
+
+  @@unique([seasonId, number])
+}
+
+model PlayableAsset {
+  id                String     @id @default(uuid()) @db.Uuid
+  titleId           String?    @db.Uuid
+  title             Title?     @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  episodeId         String?    @db.Uuid
+  episode           Episode?   @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+  providerLibraryId String?
+  providerVideoId   String?
+  state             AssetState @default(PENDING)
+  captions          Json?
+  artwork           Json?
+  durationSeconds   Int?
+  createdAt         DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime   @default(now()) @updatedAt @db.Timestamptz(3)
+  trailers          Trailer[]
+
+  @@unique([providerLibraryId, providerVideoId])
+  @@unique([id, titleId])
+  @@index([titleId, state])
+  @@index([episodeId, state])
+}
+
+model Trailer {
+  id                 String        @id @default(uuid()) @db.Uuid
+  titleId            String        @db.Uuid
+  title              Title         @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  assetId            String        @unique @db.Uuid
+  asset              PlayableAsset @relation(fields: [assetId, titleId], references: [id, titleId], onDelete: Cascade)
+  approvedForPreview Boolean       @default(false)
+  createdAt          DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime      @default(now()) @updatedAt @db.Timestamptz(3)
+
+  @@index([titleId, approvedForPreview])
+}
+
+model TitleRight {
+  id        String    @id @default(uuid()) @db.Uuid
+  titleId   String    @db.Uuid
+  title     Title     @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  territory String
+  startsAt  DateTime  @db.Timestamptz(3)
+  endsAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@unique([titleId, territory, startsAt])
+  @@index([titleId, territory, startsAt, endsAt])
+}

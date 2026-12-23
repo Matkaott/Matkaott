@@ -8,7 +8,9 @@ const windowMs = 15 * 60_000;
 
 export async function POST(request: Request) {
   const input = challengeRequest.safeParse(await request.json().catch(() => null));
-  if (!input.success) return apiError({ code: "INVALID_REQUEST" });
+  if (!input.success || !/^application\/json(?:;|$)/i.test(request.headers.get("content-type") ?? "")) {
+    return apiError({ code: "INVALID_REQUEST" });
+  }
 
   // Local mock delivery uses the developer's preset code. Never expose it over HTTP.
   const code = process.env.MATKA_MOCK_OTP;

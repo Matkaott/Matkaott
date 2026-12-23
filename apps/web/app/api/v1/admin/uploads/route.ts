@@ -1,6 +1,5 @@
-import { apiError } from "../../errors";
+import { staffAction } from "../staff";
 
-export function POST() {
-  // Deny all upload grants until server-side staff permissions are available.
-  return apiError({ code: "FORBIDDEN" });
+export function POST(request: Request) {
+  return staffAction(request, "media.upload", "admin.upload.request", true);
 }

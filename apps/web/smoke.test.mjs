@@ -19,6 +19,12 @@ test("viewer is public and staff access is closed", async (t) => {
   await t.test("OTP rejects invalid input and refuses unconfigured delivery", async () => {
     assert.equal((await challenge("bad")).status, 400);
     assert.equal((await challenge("9876543210")).status, 503);
+    const verify = await fetch(`${base}/api/v1/otp/verify`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ challengeId: crypto.randomUUID(), code: "123456" }),
+    });
+    assert.equal(verify.status, 503);
+    assert.equal(verify.headers.get("set-cookie"), null);
   });
 
   const viewer = await fetch(base);

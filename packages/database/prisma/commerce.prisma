@@ -1,0 +1,218 @@
+enum BillingMethod {
+  PREPAID
+  RECURRING
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum PaymentAttemptStatus {
+  CREATED
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+enum AccessGrantReason {
+  PURCHASE
+  MANUAL
+  REFUND_REVERSAL
+}
+
+model Plan {
+  id        String        @id @default(uuid()) @db.Uuid
+  code      String        @unique
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+  versions  PlanVersion[]
+  offers    Offer[]
+  orders    Order[]
+}
+
+model PlanVersion {
+  id            String         @id @default(uuid()) @db.Uuid
+  planId        String         @db.Uuid
+  plan          Plan           @relation(fields: [planId], references: [id], onDelete: Restrict)
+  version       Int
+  name          String
+  terms         Json
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  offers        Offer[]
+  subscriptions Subscription[]
+
+  @@unique([planId, version])
+  @@unique([id, planId])
+  @@index([planId, createdAt])
+}
+
+model Offer {
+  id            String        @id @default(uuid()) @db.Uuid
+  planId        String        @db.Uuid
+  plan          Plan          @relation(fields: [planId], references: [id], onDelete: Restrict)
+  planVersionId String        @db.Uuid
+  planVersion   PlanVersion   @relation(fields: [planVersionId, planId], references: [id, planId], onDelete: Restrict)
+  market        String        @db.VarChar(2)
+  currency      String        @db.VarChar(3)
+  amountMinor   Int
+  durationDays  Int
+  billingMethod BillingMethod
+  terms         Json
+  publishedAt   DateTime?     @db.Timestamptz(3)
+  retiredAt     DateTime?     @db.Timestamptz(3)
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+  quotes        PriceQuote[]
+  orders        Order[]
+
+  @@unique([planVersionId, market, billingMethod])
+  @@index([market, currency, publishedAt, retiredAt])
+}
+
+model PriceQuote {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @db.Uuid
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  offerId     String   @db.Uuid
+  offer       Offer    @relation(fields: [offerId], references: [id], onDelete: Restrict)
+  amountMinor Int
+  currency    String   @db.VarChar(3)
+  expiresAt   DateTime @db.Timestamptz(3)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  orders      Order[]
+
+  @@index([accountId, createdAt])
+  @@index([offerId, expiresAt])
+}
+
+model AgeDeclaration {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @db.Uuid
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  copyVersion String
+  declared    Boolean  @default(true)
+  declaredAt  DateTime @default(now()) @db.Timestamptz(3)
+  orders      Order[]
+
+  @@index([accountId, declaredAt])
+}
+
+model Order {
+  id               String           @id @default(uuid()) @db.Uuid
+  accountId        String           @db.Uuid
+  account          Account          @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  planId           String           @db.Uuid
+  plan             Plan             @relation(fields: [planId], references: [id], onDelete: Restrict)
+  offerId          String           @db.Uuid
+  offer            Offer            @relation(fields: [offerId], references: [id], onDelete: Restrict)
+  quoteId          String           @db.Uuid
+  quote            PriceQuote       @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  ageDeclarationId String           @db.Uuid
+  ageDeclaration   AgeDeclaration   @relation(fields: [ageDeclarationId], references: [id], onDelete: Restrict)
+  requestKey       String
+  status           OrderStatus      @default(PENDING)
+  offerVersion     String
+  acceptedTerms    Json
+  amountMinor      Int
+  currency         String           @db.VarChar(3)
+  durationDays     Int
+  billingMethod    BillingMethod
+  createdAt        DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @db.Timestamptz(3)
+  paidAt           DateTime?        @db.Timestamptz(3)
+  paymentAttempts  PaymentAttempt[]
+  providerEvents   ProviderEvent[]
+  refunds          Refund[]
+  accessGrant      AccessGrant?
+  subscription     Subscription?
+
+  @@unique([accountId, requestKey])
+  @@index([accountId, createdAt])
+  @@index([status, createdAt])
+}
+
+model PaymentAttempt {
+  id                String               @id @default(uuid()) @db.Uuid
+  orderId           String               @db.Uuid
+  order             Order                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  attemptNumber     Int
+  provider          String
+  providerReference String?              @unique
+  amountMinor       Int
+  currency          String               @db.VarChar(3)
+  status            PaymentAttemptStatus @default(CREATED)
+  createdAt         DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime             @updatedAt @db.Timestamptz(3)
+  completedAt       DateTime?            @db.Timestamptz(3)
+  providerEvents    ProviderEvent[]
+  refunds           Refund[]
+
+  @@unique([orderId, attemptNumber])
+  @@index([orderId, status])
+}
+
+model ProviderEvent {
+  id               String          @id @default(uuid()) @db.Uuid
+  provider         String
+  eventId          String
+  orderId          String?         @db.Uuid
+  order            Order?          @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  paymentAttemptId String?         @db.Uuid
+  paymentAttempt   PaymentAttempt? @relation(fields: [paymentAttemptId], references: [id], onDelete: SetNull)
+  payload          Json
+  receivedAt       DateTime        @default(now()) @db.Timestamptz(3)
+  processedAt      DateTime?       @db.Timestamptz(3)
+
+  @@unique([provider, eventId])
+  @@index([orderId, receivedAt])
+}
+
+model Refund {
+  id                String          @id @default(uuid()) @db.Uuid
+  orderId           String          @db.Uuid
+  order             Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  paymentAttemptId  String?         @db.Uuid
+  paymentAttempt    PaymentAttempt? @relation(fields: [paymentAttemptId], references: [id], onDelete: SetNull)
+  provider          String
+  providerReference String?         @unique
+  amountMinor       Int
+  currency          String          @db.VarChar(3)
+  reason            String?
+  createdAt         DateTime        @default(now()) @db.Timestamptz(3)
+
+  @@index([orderId, createdAt])
+}
+
+model AccessGrant {
+  id        String            @id @default(uuid()) @db.Uuid
+  accountId String            @db.Uuid
+  account   Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  orderId   String?           @unique @db.Uuid
+  order     Order?            @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  startsAt  DateTime          @db.Timestamptz(3)
+  endsAt    DateTime          @db.Timestamptz(3)
+  reason    AccessGrantReason
+  createdAt DateTime          @default(now()) @db.Timestamptz(3)
+  sourceKey String?           @unique
+
+  @@index([accountId, startsAt, endsAt])
+}
+
+model Subscription {
+  id                  String      @id @default(uuid()) @db.Uuid
+  accountId           String      @db.Uuid
+  account             Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  orderId             String      @unique @db.Uuid
+  order               Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  planVersionId       String      @db.Uuid
+  planVersion         PlanVersion @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
+  acceptedTerms       Json
+  status              String
+  startsAt            DateTime    @db.Timestamptz(3)
+  currentPeriodEndsAt DateTime    @db.Timestamptz(3)
+  canceledAt          DateTime?   @db.Timestamptz(3)
+  createdAt           DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@index([accountId, status])
+}

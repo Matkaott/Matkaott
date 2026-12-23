@@ -9,12 +9,17 @@ datasource db {
 }
 
 model Account {
-  id         String           @id @default(uuid()) @db.Uuid
-  createdAt  DateTime         @default(now()) @db.Timestamptz(3)
-  phone      String?          @unique
-  profile    ViewerProfile?
-  sessions   DeviceSession[]
-  challenges LoginChallenge[]
+  id            String           @id @default(uuid()) @db.Uuid
+  createdAt     DateTime         @default(now()) @db.Timestamptz(3)
+  phone         String?          @unique
+  profile       ViewerProfile?
+  sessions      DeviceSession[]
+  challenges    LoginChallenge[]
+  quotes        PriceQuote[]
+  declarations  AgeDeclaration[]
+  orders        Order[]
+  grants        AccessGrant[]
+  subscriptions Subscription[]
 }
 
 model ViewerProfile {
@@ -24,16 +29,18 @@ model ViewerProfile {
 }
 
 model LoginChallenge {
-  id         String    @id @default(uuid()) @db.Uuid
-  phone      String
-  accountId  String?   @db.Uuid
-  account    Account?  @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  codeDigest String
-  attempts   Int       @default(0)
-  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
-  retryAt    DateTime  @db.Timestamptz(3)
-  expiresAt  DateTime  @db.Timestamptz(3)
-  consumedAt DateTime? @db.Timestamptz(3)
+  id                String    @id @default(uuid()) @db.Uuid
+  phone             String
+  accountId         String?   @db.Uuid
+  account           Account?  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  codeDigest        String
+  attempts          Int       @default(0)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  retryAt           DateTime  @db.Timestamptz(3)
+  expiresAt         DateTime  @db.Timestamptz(3)
+  consumedAt        DateTime? @db.Timestamptz(3)
+  replacementDigest String?   @unique
+  replacementIds    String[]  @default([]) @db.Uuid
 
   @@index([phone, createdAt])
   @@index([accountId])

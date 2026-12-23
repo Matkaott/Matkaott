@@ -16,6 +16,19 @@ export const challengeResponse = z.strictObject({
   retryAfterSeconds: z.int().positive(),
 });
 
+export const verifyRequest = z.strictObject({
+  challengeId: z.uuid(),
+  code: z.string().regex(/^\d{6}$/),
+});
+export const replaceRequest = z.strictObject({ deviceId: z.uuid() });
+export const admissionResponse = z.union([
+  z.strictObject({ next: z.enum(["plans", "home"]) }),
+  z.strictObject({
+    next: z.literal("replace"),
+    devices: z.array(z.strictObject({ id: z.uuid(), label: z.string(), signedInAt: z.iso.datetime() })),
+  }),
+]);
+
 const decimal = z.string().regex(/^(0|[1-9][0-9]*)$/).transform(Number);
 
 const limit = z.int().min(1).max(100);

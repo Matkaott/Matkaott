@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import next from "next";
+import { createHash, randomUUID, scryptSync } from "node:crypto";
+import { fixtureDb } from "../../packages/database/fixtures.mjs";
 
 test("simultaneous requests share a cooldown and resends supersede old codes", async (t) => {
   const app = next({ dev: false });
@@ -21,6 +23,7 @@ test("simultaneous requests share a cooldown and resends supersede old codes", a
   const phone = `+91${local}`;
   assert.equal(await db.loginChallenge.count({ where: { phone } }), 0);
   t.after(() => db.$disconnect());
+  t.after(() => fixtureDb.$disconnect());
   const prior = {
     phone, createdAt: new Date(Date.now() - 60000), retryAt: new Date(Date.now() - 30000),
     expiresAt: new Date(Date.now() + 240000), codeDigest: "test-digest",
@@ -46,4 +49,68 @@ test("simultaneous requests share a cooldown and resends supersede old codes", a
   const capped = await challenge(phone);
   assert.equal(capped.status, 429);
   assert.ok(Number(capped.headers.get("retry-after")) > 30);
+
+  const post = (path, body, cookie = "") => fetch(`${base}/api/v1/${path}`, {
+    method: "POST", headers: { "Content-Type": "application/json", cookie },
+    body: JSON.stringify(body),
+  });
+  const verify = (challengeId, code = "123456", cookie) =>
+    post("otp/verify", { challengeId, code }, cookie);
+  const cookieOf = response => response.headers.get("set-cookie").split(";")[0];
+  const digest = cookie => createHash("sha256").update(cookie.split("=")[1]).digest("hex");
+  const seed = async (expired = false) => {
+    const id = randomUUID();
+    await db.loginChallenge.create({ data: {
+      ...prior, id, codeDigest: scryptSync("123456", id, 32).toString("hex"),
+      expiresAt: new Date(Date.now() + (expired ? -1000 : 240000)),
+    } });
+    return id;
+  };
+  assert.equal((await verify("invalid")).status, 400);
+  assert.equal((await verify(previous.id)).status, 403);
+  assert.equal((await verify(await seed(true))).status, 403);
+  const locked = await seed();
+  for (let i = 0; i < 5; i++) assert.equal((await verify(locked, "000000")).status, 403);
+  assert.equal((await verify(locked)).status, 403);
+  assert.equal((await db.loginChallenge.findUniqueOrThrow({ where: { id: locked } })).attempts, 5);
+  assert.equal(await db.account.count({ where: { phone } }), 0);
+
+  const [first, replay] = (await Promise.all([verify(row.id), verify(row.id)]))
+    .sort((a, b) => a.status - b.status);
+  assert.equal(replay.status, 403);
+  assert.equal(replay.headers.get("set-cookie"), null);
+  assert.deepEqual(await first.json(), { next: "plans" });
+  assert.equal(first.headers.get("cache-control"), "no-store");
+  for (const flag of ["HttpOnly", "Secure", "SameSite=Strict", "Path=/"]) {
+    assert.ok(first.headers.get("set-cookie").toLowerCase().includes(flag.toLowerCase()));
+  }
+  const firstCookie = cookieOf(first);
+  const accountId = (await db.account.findUniqueOrThrow({ where: { phone } })).id;
+  const active = () => db.deviceSession.findMany({ where: { accountId, revokedAt: null } });
+  assert.equal((await active())[0].tokenDigest, digest(firstCookie));
+  const rotated = await verify(await seed(), "123456", firstCookie);
+  assert.equal(rotated.status, 200);
+  assert.notEqual(cookieOf(rotated), firstCookie);
+  assert.equal((await active()).length, 1);
+
+  const ids = await Promise.all([seed(), seed()]);
+  const admissions = await Promise.all(ids.map(id => verify(id)));
+  const pending = admissions.find(r => cookieOf(r).startsWith("__Host-matka-replace="));
+  const prompt = await pending.json();
+  assert.equal(prompt.next, "replace");
+  assert.equal(prompt.devices.length, 2);
+  assert.equal((await active()).length, 2);
+  assert.equal((await post("devices/replace", { deviceId: prompt.devices[0].id }, firstCookie)).status, 403);
+  const replace = deviceId => post("devices/replace", { deviceId }, cookieOf(pending));
+  assert.equal((await replace(randomUUID())).status, 403);
+  const target = prompt.devices[0].id;
+  const results = await Promise.all([replace(target), replace(target)]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 403]);
+  assert.ok((await db.deviceSession.findUniqueOrThrow({ where: { id: target } })).revokedAt);
+  assert.equal((await active()).length, 2);
+  await fixtureDb.accessGrant.create({ data: {
+    accountId, startsAt: new Date(Date.now() - 1000), endsAt: new Date(Date.now() + 60000), reason: "MANUAL",
+  } });
+  const renewed = await verify(await seed(), "123456", cookieOf(results.find(r => r.ok)));
+  assert.deepEqual(await renewed.json(), { next: "home" });
 });
