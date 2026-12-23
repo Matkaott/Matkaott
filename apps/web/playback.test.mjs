@@ -22,7 +22,7 @@ test("protected playback checks eligibility and serializes competing devices", a
   const title = await db.title.create({
     data: {
       name: "Playback test", format: "MOVIE", rating: "U", state: "PUBLISHED", indiaAvailable: true,
-      assets: { create: { state: "READY" } },
+      assets: { create: { durationSeconds: 60, state: "READY" } },
       rights: { create: { territory: "IN", startsAt: past, endsAt: future } },
     },
     include: { assets: true, rights: true },
@@ -74,6 +74,14 @@ test("protected playback checks eligibility and serializes competing devices", a
   assert.equal(results[1-i].token, undefined);
   const lease = { generation, token };
   assert.equal((await post(other, "heartbeat", lease)).status, 409);
+  assert.equal((await post(other, "media", { ...lease, quality: 360 })).status, 409);
+  assert.equal((await post(owner, "media", { ...lease, quality: 360 })).status, 403);
+  const progress = (device, seconds, credentials = lease) => post(device, "progress", { ...credentials, seconds });
+  assert.equal((await progress(other, 10)).status, 409);
+  assert.equal((await progress(owner, -1)).status, 400);
+  assert.equal((await progress(owner, 61)).status, 400);
+  assert.equal((await progress(owner, 12)).status, 200);
+  assert.equal((await progress(owner, 15)).status, 200);
   const renewed = await post(owner, "heartbeat", lease);
   assert.equal(renewed.status, 200);
   assert.notEqual(renewed.token, token);
@@ -84,17 +92,22 @@ test("protected playback checks eligibility and serializes competing devices", a
   assert.equal((await post(other, "transfer", { ...transfer, confirmed: false })).status, 400);
   const moved = await post(other, "transfer", transfer);
   assert.equal(moved.status, 201);
+  assert.equal(moved.resumeSeconds, 15);
+  assert.equal((await progress(owner, 30, { generation, token: renewed.token })).status, 409);
   assert.equal((await post(owner, "transfer", transfer)).status, 409);
   assert.equal((await post(owner, "stop", { generation, token: renewed.token })).status, 409);
   const current = { generation: moved.generation, token: moved.token };
   await access(new Date());
+  assert.equal((await progress(other, 22, current)).status, 403);
   assert.equal((await post(other, "heartbeat", current)).status, 403);
   await access(future);
   await db.playbackLease.update({ where: { accountId }, data: { expiresAt: past } });
   assert.deepEqual(await post(other, "heartbeat", current), {
     status: 409, error: { code: "LEASE_EXPIRED" },
   });
+  assert.equal((await progress(other, 20, current)).status, 409);
   const next = await post(b);
+  assert.equal(next.resumeSeconds, 15);
   assert.equal(next.status, 201);
   assert.equal((await post(b, "stop", { generation: next.generation, token: next.token })).status, 200);
   assert.equal((await post(a)).status, 201);

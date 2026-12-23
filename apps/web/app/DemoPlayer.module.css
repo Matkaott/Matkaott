@@ -1,0 +1,133 @@
+.shelf {
+  padding: 24px var(--pad);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  background: linear-gradient(115deg, #302238, #201822 55%, #241c16);
+}
+.shelf > div {
+  margin-right: auto;
+}
+.shelf h2 {
+  margin: 5px 0;
+}
+.shelf p {
+  margin: 4px 0;
+  color: #e1d8cd;
+  font-size: 14px;
+}
+.shelf > button {
+  color: #21170f;
+  background: var(--gold);
+  font-weight: bold;
+}
+.controls button,
+.controls select {
+  padding: 8px;
+}
+.shelf > button:hover {
+  color: #21170f;
+  background: #ffd993;
+}
+.player {
+  background: #151210;
+  color: white;
+  border: 1px solid #ffffff30;
+  border-radius: 16px;
+  padding: 16px;
+  width: min(960px, 96vw);
+  max-height: 96dvh;
+}
+.player::backdrop {
+  background: #070504ed;
+}
+.player header,
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.player header {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.player header strong {
+  flex: 1;
+}
+.screen {
+  position: relative;
+  background: black;
+}
+.screen video {
+  width: 100%;
+  max-height: 60dvh;
+  display: block;
+}
+.mark {
+  position: absolute;
+  top: 8%;
+  left: 5%;
+  color: #ffffffdc;
+  background: #0008;
+  padding: 3px 7px;
+  font: 12px monospace;
+  pointer-events: none;
+  animation: drift 18s ease-in-out infinite alternate;
+}
+@keyframes drift {
+  to {
+    left: 50%;
+    top: 19%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mark {
+    animation: none;
+  }
+}
+.stage:fullscreen {
+  background: #100f0e;
+  padding: 16px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+}
+.stage:fullscreen video {
+  max-height: calc(100dvh - 220px);
+}
+.controls {
+  margin-top: 12px;
+  font-size: 14px;
+}
+.controls label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.controls input[type="range"] {
+  accent-color: var(--gold);
+  padding: 0;
+  width: 95px;
+}
+.controls > input[type="range"] {
+  flex: 1;
+  min-width: 70px;
+}
+.controls span {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 540px) {
+  .player {
+    padding: 10px;
+  }
+  .controls {
+    gap: 6px;
+    font-size: 13px;
+  }
+  .controls label input[type="range"] {
+    width: 80px;
+  }
+}

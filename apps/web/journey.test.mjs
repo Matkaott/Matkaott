@@ -6,9 +6,10 @@ import { fixtureDb } from "../../packages/database/fixtures.mjs";
 import { webServer } from "./test-server.mjs";
 
 test("subscriber journey survives refresh, failure and retry, then clears expired access", {
-  timeout: 90000,
+  timeout: 150000,
 }, async (t) => {
   assert.equal(process.env.MATKA_ENV, "development");
+  await import("./seed-playback.mjs");
   const secret = randomUUID();
   process.env.MATKA_TEST_PAYMENT_SECRET = secret;
   process.env.MATKA_MOCK_OTP = String(randomInt(100000, 1000000));
@@ -39,7 +40,8 @@ test("subscriber journey survives refresh, failure and retry, then clears expire
       publishedAt: new Date(),
     })),
   });
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on("pageerror", (err) => errors.push(err.name));
@@ -108,6 +110,76 @@ test("subscriber journey survives refresh, failure and retry, then clears expire
   await page.getByText("Payment confirmed").waitFor();
   await button("Open Matka home").click();
   await page.getByRole("navigation", { name: "Discovery" }).waitFor();
+  await t.test("subscriber streams, resumes, transfers and loses stale playback", async () => {
+    const dialog = page.getByRole("dialog", { name: "Between Horizons" });
+    const video = dialog.locator("video");
+    const control = name => dialog.getByRole("button", { name, exact: true });
+    const playing = () => page.waitForFunction(() => {
+      const player = document.querySelector("dialog video");
+      return player && !player.paused && player.currentTime > 0;
+    }, null, { timeout: 10000 });
+    const media = "**/api/v1/playback/media";
+    const requested = [];
+    await page.route(media, async route => {
+      requested.push(route.request().postDataJSON().quality);
+      if (requested.length === 1) await new Promise(resolve => setTimeout(resolve, 2200));
+      await route.continue().catch(() => {});
+    });
+    await page.getByText("U · Animated landscapes · Gentle tones", { exact: true }).first().waitFor();
+    await button("Play 1. First light").click();
+    await playing();
+    assert.deepEqual(requested, [360, 180]);
+    await page.unroute(media);
+    assert.equal(await video.evaluate(v => v.videoHeight), 180);
+    await control("Pause").press("Space");
+    await control("Play").waitFor();
+    await dialog.getByRole("slider", { name: "Seek" }).press("Home");
+    await dialog.getByRole("slider", { name: "Seek" }).press("ArrowRight");
+    assert.equal(await video.evaluate(v => Math.floor(v.currentTime)), 1);
+    await dialog.getByLabel("Speed").selectOption("1.5");
+    assert.equal(await video.evaluate(v => v.playbackRate), 1.5);
+    await control("Captions").press("Enter");
+    await page.waitForFunction(() => document.querySelector("video").textTracks[0].activeCues?.length > 0);
+    await control("Fullscreen").press("Enter");
+    await control("Exit fullscreen").waitFor();
+    const mark = dialog.getByText(/^MATKA · [A-F0-9]{8}$/);
+    assert.ok(await mark.isVisible());
+    assert.ok(await mark.evaluate(el => document.fullscreenElement.contains(el)));
+    await control("Exit fullscreen").click();
+    await dialog.getByLabel("Quality").selectOption("360");
+    await page.waitForFunction(() => document.querySelector("video").videoHeight === 360);
+    await playing();
+    await control("Pause").click();
+    await dialog.getByLabel("Seek").fill("12");
+    const stopped = page.waitForResponse(r => r.url().endsWith("/playback/stop"));
+    await control("Close player").click();
+    assert.equal((await stopped).status(), 200);
+    await page.reload();
+    await button("Resume 1. First light").click();
+    await playing();
+    assert.ok(await video.evaluate(v => v.currentTime >= 12));
+    await control("Next episode").click();
+    await dialog.getByText(/Between Horizons · Nightfall/).waitFor();
+    await playing();
+    const heartbeat = await page.waitForResponse(r => r.url().endsWith("/playback/heartbeat"), { timeout: 15000 });
+    assert.equal(heartbeat.status(), 200);
+    const other = await context.newPage();
+    other.setDefaultTimeout(12000);
+    await other.goto(base);
+    await other.getByRole("button", { name: /First light/ }).click();
+    await other.getByText(/Already playing on/).waitFor();
+    await other.getByRole("button", { name: "Watch here" }).click();
+    await other.getByRole("button", { name: "Pause", exact: true }).waitFor();
+    await dialog.getByText(/Playback stopped/).waitFor();
+    assert.equal(await video.count(), 0);
+    await control("Close player").click();
+    const stoppedOther = other.waitForResponse(r => r.url().endsWith("/playback/stop"));
+    await other.getByRole("slider", { name: "Seek" }).fill("29");
+    await other.getByText("Episode complete.").waitFor();
+    assert.equal((await stoppedOther).status(), 200);
+    await other.getByRole("button", { name: "Close player" }).click();
+    await other.close();
+  });
   await page.reload();
   await button("Account").click();
   await page.getByText("Manage your devices").waitFor();
@@ -162,6 +234,10 @@ test("subscriber journey survives refresh, failure and retry, then clears expire
 
     await signIn(pages[0]);
     await pages[0].getByText("Pick a plan. Press play.").waitFor();
+    const demo = await fixtureDb.playableAsset.findFirstOrThrow({ where: { providerLibraryId: "matka-demo" } });
+    const denied = await pages[0].request.post(`${base}/api/v1/playback/sessions`, { data: { assetId: demo.id } });
+    assert.equal(denied.status(), 403);
+    assert.equal((await denied.json()).token, undefined);
     await unlockOtpCooldown();
     await signIn(pages[1]);
     await pages[1].getByText("Pick a plan. Press play.").waitFor();

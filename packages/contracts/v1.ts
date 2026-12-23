@@ -35,6 +35,8 @@ export const playbackCommand = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("sessions"), ...asset }),
   z.strictObject({ action: z.literal("transfer"), ...asset, generation: z.uuid(), confirmed: z.literal(true) }),
   z.strictObject({ action: z.literal("heartbeat"), ...current }),
+  z.strictObject({ action: z.literal("media"), ...current, quality: z.union([z.literal(180), z.literal(360)]) }),
+  z.strictObject({ action: z.literal("progress"), ...current, seconds: z.int().min(0).max(2147483647) }),
   z.strictObject({ action: z.literal("stop"), ...current }),
 ]);
 

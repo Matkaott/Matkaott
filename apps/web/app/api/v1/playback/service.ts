@@ -1,4 +1,5 @@
 import "server-only";
+import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@matka/database";
 import { playbackCommand } from "@matka/contracts/v1";
@@ -58,21 +59,43 @@ export async function playback(request: Request, action: string) {
         assetId = op.assetId;
         generation = randomUUID();
       }
-      const expiresAt = await authorizedUntil(tx, accountId, assetId, session.expiresAt, now);
-      if (!expiresAt) return denied();
+      const access = await authorize(tx, accountId, assetId, session.expiresAt, now);
+      if (!access) return denied();
+      const { expiresAt, durationSeconds } = access;
+      if (op.action === "media") {
+        const { providerLibraryId, providerVideoId } = access;
+        if (providerLibraryId !== "matka-demo" || (providerVideoId !== "1" && providerVideoId !== "2")) return denied();
+        const bytes = await readFile(`media/${providerVideoId}-${op.quality}.webm`);
+        return new Response(new Uint8Array(bytes), {
+          headers: { "Content-Type": "video/webm", "Cache-Control": "private, no-store" },
+        });
+      }
+      const item = { profileId: accountId, assetId };
+      const progressKey = { profileId_assetId: item };
+      if (op.action === "progress") {
+        const { seconds } = op;
+        if (durationSeconds !== null && seconds > durationSeconds) return apiError({ code: "INVALID_REQUEST" });
+        await tx.viewingProgress.upsert({
+          where: progressKey, create: { ...item, seconds }, update: { seconds },
+        });
+        return reply({ seconds });
+      }
       if (op.action === "sessions" && active) return conflict();
       if (op.action === "transfer" && (!active || lease.generation !== op.generation)) return conflict();
       const token = newToken();
       const data = { sessionId: session.id, generation, assetId, tokenDigest: token.digest, heartbeatAt: now, expiresAt };
       await tx.playbackLease.upsert({ where, create: { accountId, ...data }, update: data });
-      return reply({ generation, token: token.value, expiresAt }, op.action === "heartbeat" ? 200 : 201);
+      const grant = { generation, token: token.value, expiresAt };
+      if (op.action === "heartbeat") return reply(grant);
+      const progress = await tx.viewingProgress.findUnique({ where: progressKey });
+      return reply({ ...grant, resumeSeconds: progress?.seconds ?? 0 }, 201);
     });
   } catch {
     return apiError({ code: "UNAVAILABLE", retryAfterSeconds: 30 });
   }
 }
 
-async function authorizedUntil(
+async function authorize(
   tx: Prisma.TransactionClient, accountId: string, assetId: string, sessionExpiry: Date, now: Date,
 ) {
   const until = await paidThrough(tx, accountId, now);
@@ -81,10 +104,10 @@ async function authorizedUntil(
   })) return null;
   const playable = await tx.playableAsset.findUnique({
     where: { id: assetId, state: "READY", trailers: { none: {} } },
-    select: { titleId: true, episode: { select: { season: { select: { titleId: true } } } } },
+    select: { providerLibraryId: true, providerVideoId: true, durationSeconds: true, titleId: true, episode: { select: { season: { select: { titleId: true } } } } },
   });
   const titleId = playable?.titleId ?? playable?.episode?.season.titleId;
-  if (!titleId) return null;
+  if (!playable || !titleId) return null;
   const right = await tx.titleRight.findFirst({
     where: {
       titleId, territory: "IN", startsAt: { lte: now }, OR: [{ endsAt: null }, { endsAt: { gt: now } }],
@@ -92,6 +115,7 @@ async function authorizedUntil(
     },
   });
   if (!right) return null;
-  return new Date(Math.min(now.getTime() + 60000, until.getTime(),
+  const expiresAt = new Date(Math.min(now.getTime() + 60000, until.getTime(),
     sessionExpiry.getTime(), right.endsAt?.getTime() ?? Infinity));
+  return { expiresAt, ...playable };
 }

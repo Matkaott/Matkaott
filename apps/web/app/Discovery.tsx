@@ -11,6 +11,7 @@ import {
   type Title,
 } from "./sample-catalogue";
 import s from "./Discovery.module.css";
+import DemoPlayer from "./DemoPlayer";
 
 function Art({ title }: { title: Title }) {
   const i = title.id - 1;
@@ -251,6 +252,7 @@ export default function Discovery({
         account
       ) : page === "Home" ? (
         <>
+          {account && <DemoPlayer />}
           {rows.map(({ section, titles }, i) => (
             <Shelf
               // biome-ignore lint/suspicious/noArrayIndexKey: Draft rows can be identical and have no independent ID.

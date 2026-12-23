@@ -145,8 +145,23 @@ X-BunnyStream-Signature. The test sets its own secret. The first terminal state
 wins and callbacks never change title publication. Real upload and provider
 reconciliation are pending.
 
-The playback simulation tests lease ownership only. Live delivery, provider-signed URLs, player integration
-and approval of age and territory policy remain outstanding.
+With the disposable migration URL set, run `pnpm --filter @matka/web seed:playback`
+once. The browser test seeds this fixture automatically. Sign in and finish a
+simulated payment with an age declaration. Home shows **Between Horizons**, a
+two-episode U-rated series using original synthetic WebM clips. Open a second
+tab to test **Watch here**. The original player stops on its next lease check
+(every eight seconds during normal operation) or when the grant expires.
+
+POST the current generation and token to `/api/v1/playback/progress` with whole
+`seconds`. The server derives the profile and asset from the session and lease.
+A new grant includes `resumeSeconds`. POST the same credentials to
+`/api/v1/playback/media` with numeric `quality` of 180 or 360 for a demo clip.
+The player buffers the full 30-second clip. Auto retries at 180p if 360p takes
+over 1.5 seconds. Previously buffered bytes cannot be revoked. The overlay
+is a visible session reference and can be removed by the client.
+
+Live signed delivery, segmented adaptive streaming, watermark approval and
+age and territory policy approval remain outstanding.
 
 ### Viewer and staff APIs
 
@@ -251,7 +266,7 @@ Open `/` and sign in with the configured local OTP to review pricing. After plac
 
 ### Discovery preview
 
-In development, open Home after simulated payment. The sample catalogue uses the twelve prototype posters. Search by title, genre or cast, filter by format and open a card to inspect its details. My List is local to the preview and resets on reload. No sample item starts playback or writes viewing history.
+In development, open Home after simulated payment. The sample catalogue uses the twelve prototype posters. Search by title, genre or cast, filter by format and open a card to inspect its details. My List is local to the preview and resets on reload. The twelve preview posters remain separate from the seeded subscriber screening.
 
 In the staff Homepage editor, choose Preview draft to test unsaved rows at a local time, phone width or with a returning sample viewer. Manual filters accept comma-separated sample IDs 1–12 in poster order. Rankings and viewer activity are examples. No draft is published to viewers.
 
