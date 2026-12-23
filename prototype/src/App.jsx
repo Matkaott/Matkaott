@@ -127,6 +127,10 @@ function Dialog({ close, children, labelledBy }) {
   );
 }
 function Player({ n, close, trailer, episode }) {
+  const [reference] = useState(() =>
+    crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, "0").toUpperCase(),
+  );
+  const [captions, showCaptions] = useState(false);
   const [playing, set] = useState(true),
     [time, tick] = useState(0),
     [silent, mute] = useState(false);
@@ -147,7 +151,12 @@ function Player({ n, close, trailer, episode }) {
         </button>
         <small>Playback preview</small>
       </header>
-      <small className="water">MK · 78AB</small>
+      <small className="water" style={{ right: time % 30 < 15 ? "8%" : "18%" }}>
+        MK · {reference}
+      </small>
+      {captions && (
+        <span className="preview-caption">[Music fades]<br />The last train is leaving.</span>
+      )}
       <footer>
         <input
           aria-label="Seek"
@@ -173,6 +182,9 @@ function Player({ n, close, trailer, episode }) {
             {silent ? <VolumeX /> : <Volume2 />}
           </button>
           0{Math.floor(time / 60)}:{String(time % 60).padStart(2, "0")} / 01:30
+          <button aria-label="Captions" aria-pressed={captions} onClick={() => showCaptions(!captions)}>
+            CC
+          </button>
           <button
             aria-label="Fullscreen"
             className="end"

@@ -495,11 +495,30 @@ nav .active {
   margin-top: 15px;
   gap: 18px;
 }
-.water {
+.water,
+.preview-caption {
   position: absolute;
+  pointer-events: none;
+  color: white;
+  background: #000b;
+  padding: 2px 6px;
+}
+.water {
   top: 30%;
-  right: 8%;
-  opacity: 0.5;
+  opacity: 0.75;
+}
+.preview-caption {
+  bottom: 100px;
+  text-align: center;
+}
+.player [aria-pressed="true"] {
+  text-decoration: underline;
+}
+@media (max-width: 480px) {
+  .player .line {
+    gap: 6px;
+    font-size: 12px;
+  }
 }
 .admin {
   display: grid;
