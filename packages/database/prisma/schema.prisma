@@ -1,6 +1,6 @@
 generator client {
-  provider = "prisma-client"
-  output = "../src/generated"
+  provider            = "prisma-client"
+  output              = "../src/generated"
   importFileExtension = "js"
 }
 
@@ -9,8 +9,47 @@ datasource db {
 }
 
 model Account {
-  id        String   @id @default(uuid()) @db.Uuid
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  id         String           @id @default(uuid()) @db.Uuid
+  createdAt  DateTime         @default(now()) @db.Timestamptz(3)
+  phone      String?          @unique
+  profile    ViewerProfile?
+  sessions   DeviceSession[]
+  challenges LoginChallenge[]
+}
+
+model ViewerProfile {
+  accountId             String  @id @db.Uuid
+  account               Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  personalizationPaused Boolean @default(false)
+}
+
+model LoginChallenge {
+  id         String    @id @default(uuid()) @db.Uuid
+  phone      String
+  accountId  String?   @db.Uuid
+  account    Account?  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  codeDigest String
+  attempts   Int       @default(0)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  retryAt    DateTime  @db.Timestamptz(3)
+  expiresAt  DateTime  @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+
+  @@index([phone, createdAt])
+  @@index([accountId])
+}
+
+model DeviceSession {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @db.Uuid
+  account     Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  tokenDigest String    @unique
+  deviceLabel String
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt   DateTime  @db.Timestamptz(3)
+  revokedAt   DateTime? @db.Timestamptz(3)
+
+  @@index([accountId, revokedAt, expiresAt])
 }
 
 model Job {

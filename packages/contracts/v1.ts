@@ -1,4 +1,14 @@
 import { z } from "zod";
+import { parsePhoneNumberFromString } from "libphonenumber-js/max";
+
+export const phoneNumber = z.string().trim().max(40).transform((input, ctx) => {
+  const phone = parsePhoneNumberFromString(input, { defaultCountry: "IN", extract: false });
+  if (!phone?.isValid() || phone.ext || !/^\+[1-9]\d{1,14}$/.test(phone.number)) {
+    ctx.addIssue({ code: "custom", message: "Invalid phone number" });
+    return z.NEVER;
+  }
+  return phone.number;
+});
 
 const decimal = z.string().regex(/^(0|[1-9][0-9]*)$/).transform(Number);
 

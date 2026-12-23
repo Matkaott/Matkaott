@@ -2,7 +2,10 @@
   "name": "@matka/contracts",
   "private": true,
   "type": "module",
-  "exports": { ".": "./dist/index.js", "./v1": "./dist/v1.js" },
+  "exports": {
+    ".": "./dist/index.js",
+    "./v1": "./dist/v1.js"
+  },
   "scripts": {
     "build": "tsc",
     "test": "node --test startup.test.mjs",
@@ -12,6 +15,7 @@
     "@matka/typescript-config": "workspace:*"
   },
   "dependencies": {
+    "libphonenumber-js": "1.13.19",
     "zod": "4.6.7"
   }
 }
