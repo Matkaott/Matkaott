@@ -276,7 +276,7 @@ export default function DemoPlayer() {
               {series.name} · {episode?.name}
             </strong>
             <button type="button" onClick={close}>
-              Close player
+              {conflict ? "Cancel" : "Close player"}
             </button>
           </header>
           <p>

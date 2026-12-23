@@ -5,7 +5,7 @@ import type { Prisma } from "@matka/database";
 import { playbackCommand } from "@matka/contracts/v1";
 import { paidThrough } from "../commerce";
 import { apiError } from "../errors";
-import { cookieDigest, newToken, sessionCookie, tokenDigest } from "../viewer";
+import { cookieDigest, newToken, sessionCookie, tokenDigest, viewerAccount } from "../viewer";
 
 const denied = () => apiError({ code: "FORBIDDEN" });
 function reply(body: unknown, status = 200) {
@@ -95,6 +95,50 @@ export async function playback(request: Request, action: string) {
   }
 }
 
+const eligibleTitle = { state: "PUBLISHED", indiaAvailable: true, rating: "U" } as const;
+const readyAsset = { state: "READY", trailers: { none: {} } } as const;
+
+function currentRights(now: Date) {
+  return { territory: "IN", startsAt: { lte: now }, OR: [{ endsAt: null }, { endsAt: { gt: now } }] };
+}
+
+export async function demoSeries(request: Request) {
+  if (process.env.MATKA_ENV !== "development") return denied();
+  try {
+    const profileId = await viewerAccount(request);
+    if (!profileId) return denied();
+    const { db } = await import("@matka/database");
+    const now = new Date();
+    if (!await paidThrough(db, profileId, now)) return denied();
+    const season = await db.season.findFirst({
+      where: {
+        titleId: "17d81900-3082-45ed-a862-01718d221700", number: 1,
+        title: { ...eligibleTitle, rights: { some: currentRights(now) } },
+      },
+      select: {
+        title: { select: { name: true, rating: true, descriptors: true } },
+        episodes: {
+          orderBy: { number: "asc" },
+          select: {
+            number: true, name: true,
+            assets: {
+              where: { ...readyAsset, providerLibraryId: "matka-demo", providerVideoId: { in: ["1", "2"] } },
+              select: { id: true, progress: { where: { profileId }, select: { seconds: true } } },
+            },
+          },
+        },
+      },
+    });
+    if (!season) return reply(null);
+    const episodes = season.episodes.flatMap(({ number, name, assets: [asset] }) =>
+      asset ? [{ number, name, assetId: asset.id, seconds: asset.progress[0]?.seconds ?? 0 }] : [],
+    );
+    return reply(episodes.length ? { ...season.title, episodes } : null);
+  } catch {
+    return apiError({ code: "UNAVAILABLE", retryAfterSeconds: 30 });
+  }
+}
+
 async function authorize(
   tx: Prisma.TransactionClient, accountId: string, assetId: string, sessionExpiry: Date, now: Date,
 ) {
@@ -103,16 +147,16 @@ async function authorize(
     where: { accountId, copyVersion: "age-v1", declared: true, declaredAt: { lte: now } },
   })) return null;
   const playable = await tx.playableAsset.findUnique({
-    where: { id: assetId, state: "READY", trailers: { none: {} } },
-    select: { providerLibraryId: true, providerVideoId: true, durationSeconds: true, titleId: true, episode: { select: { season: { select: { titleId: true } } } } },
+    where: { id: assetId, ...readyAsset },
+    select: {
+      providerLibraryId: true, providerVideoId: true, durationSeconds: true, titleId: true,
+      episode: { select: { season: { select: { titleId: true } } } },
+    },
   });
   const titleId = playable?.titleId ?? playable?.episode?.season.titleId;
   if (!playable || !titleId) return null;
   const right = await tx.titleRight.findFirst({
-    where: {
-      titleId, territory: "IN", startsAt: { lte: now }, OR: [{ endsAt: null }, { endsAt: { gt: now } }],
-      title: { state: "PUBLISHED", indiaAvailable: true, rating: "U" },
-    },
+    where: { titleId, ...currentRights(now), title: eligibleTitle },
   });
   if (!right) return null;
   const expiresAt = new Date(Math.min(now.getTime() + 60000, until.getTime(),

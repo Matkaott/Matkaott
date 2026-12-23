@@ -168,6 +168,9 @@ test("subscriber journey survives refresh, failure and retry, then clears expire
     await other.goto(base);
     await other.getByRole("button", { name: /First light/ }).click();
     await other.getByText(/Already playing on/).waitFor();
+    await other.getByRole("button", { name: "Cancel" }).click();
+    assert.equal(await video.evaluate(v => v.paused), false);
+    await other.getByRole("button", { name: /First light/ }).click();
     await other.getByRole("button", { name: "Watch here" }).click();
     await other.getByRole("button", { name: "Pause", exact: true }).waitFor();
     await dialog.getByText(/Playback stopped/).waitFor();
