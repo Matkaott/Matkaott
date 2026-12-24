@@ -127,8 +127,12 @@ export const homeResponse = homeLayout.extend({
   })),
 });
 export const homeDraft = homeLayout.extend({ scheduledAt: date });
+export const saveHomeRequest = homeDraft.extend({ note: z.string().trim().max(240).optional() });
+export type SaveHomeRequest = z.infer<typeof saveHomeRequest>;
+export const homePreviewTime = z.iso.datetime();
 export const editorHomeResponse = homeDraft.extend({
-  history: z.array(z.int().positive()),
+  editor: z.string(),
+  history: z.array(z.strictObject({ revision: z.int().positive(), editor: z.string(), note: z.string() })),
   scheduled: z.boolean(),
   titles: homeResponse.shape.titles,
 });

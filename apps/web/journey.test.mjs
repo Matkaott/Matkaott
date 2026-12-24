@@ -315,7 +315,7 @@ test("subscriber journey survives refresh, failure and retry, then clears expire
   });
   await t.test("staff can resume a simulated upload and preview only after encoding", async (t) => {
     const { cookie } = await staffSession("super_admin");
-    const context = await browser.newContext();
+    const context = await browser.newContext({ timezoneId: "America/New_York" });
     t.after(() => context.close());
     const [name, value] = cookie.split("=");
     await context.addCookies([{ name, value, domain: new URL(base).hostname, path: "/", secure: true, httpOnly: true }]);
@@ -361,6 +361,7 @@ test("subscriber journey survives refresh, failure and retry, then clears expire
       const publish = button("Publish saved revision");
       const heading = page.getByLabel("Heading", { exact: true }).first();
       const original = await heading.inputValue();
+      await page.getByLabel("Revision note").fill("Holiday picks");
       await heading.fill("Unpublished heading");
       assert.ok(await publish.isDisabled());
       await heading.fill(original);
@@ -375,9 +376,14 @@ test("subscriber journey survives refresh, failure and retry, then clears expire
       assert.ok(await schedule.isDisabled());
       await button("Save revision").click();
       await page.getByText(/Draft saved/).waitFor();
+      const scheduled = page.waitForResponse(r => r.url().endsWith("/home/schedule"));
       await schedule.click();
+      assert.equal((await (await scheduled).json()).scheduledAt, "2099-12-20T07:00:00.000Z");
       await page.getByText(/Scheduled revision/).waitFor();
       assert.ok(await schedule.isDisabled());
+      await publish.click();
+      await page.getByText(/Published revision/).waitFor();
+      await page.getByText(/Test editor.*Holiday picks/).waitFor();
       await button("Restore revision 1").click();
       await page.getByText(/Restored revision 1/).waitFor();
       assert.equal(await date.inputValue(), "");

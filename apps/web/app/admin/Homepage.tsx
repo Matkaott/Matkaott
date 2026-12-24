@@ -2,8 +2,13 @@
 import { useCallback, useEffect, useState } from "react";
 import Discovery from "../Discovery";
 import { catalogue } from "../sample-catalogue";
-import { admin, localTime, utc } from "./client";
+import { admin } from "./client";
 import { layouts, sources, type Section, type EditorHomeResponse as HomeInfo } from "@matka/contracts/v1";
+
+// India uses a fixed UTC+05:30 offset. datetime-local values have no zone.
+const utc = (value: string) => (value ? new Date(`${value}+05:30`).toISOString() : null);
+const indiaTime = (value?: string | null) =>
+  value ? new Date(Date.parse(value) + 330 * 60000).toISOString().slice(0, 16) : "";
 
 export default function Homepage({ development, canPublish }: { development: boolean; canPublish: boolean }) {
   const [preview, show] = useState(false);
@@ -11,6 +16,8 @@ export default function Homepage({ development, canPublish }: { development: boo
   const [mobile, resize] = useState(false);
   const [returning, change] = useState(false);
   const [draft, set] = useState<HomeInfo>();
+  const [note, setNote] = useState("");
+  const [previewTitles, setPreviewTitles] = useState<HomeInfo["titles"]>([]);
   const [message, say] = useState("");
   const [busy, wait] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -18,6 +25,7 @@ export default function Homepage({ development, canPublish }: { development: boo
     try {
       const value = await admin<HomeInfo>("home");
       set(value);
+      setNote("");
       setDirty(false);
       say("");
       return true;
@@ -29,6 +37,22 @@ export default function Homepage({ development, canPublish }: { development: boo
   useEffect(() => {
     void load();
   }, [load]);
+  useEffect(() => {
+    if (!preview) return;
+    let active = true;
+    setPreviewTitles([]);
+    const time = utc(when);
+    admin<HomeInfo>(time ? `home?previewAt=${encodeURIComponent(time)}` : "home")
+      .then((value) => {
+        if (active) setPreviewTitles(value.titles);
+      })
+      .catch(() => {
+        if (active) say("Could not load catalogue rights for this preview.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [when, preview]);
   if (!draft) return <p role="status">{message || "Loading draft…"}</p>;
   const current = draft;
   const { sections, revision, scheduledAt, history, scheduled } = current;
@@ -69,7 +93,7 @@ export default function Homepage({ development, canPublish }: { development: boo
             <>
               <div className="bar">
                 <label>
-                  Preview time
+                  Preview time (IST)
                   <input type="datetime-local" value={when} onChange={(e) => at(e.target.value)} />
                 </label>
                 <label>
@@ -93,8 +117,8 @@ export default function Homepage({ development, canPublish }: { development: boo
                 <Discovery
                   key={String(returning)}
                   sections={sections}
-                  titles={[...catalogue, ...current.titles]}
-                  time={when ? Date.parse(when) : Date.now()}
+                  titles={[...catalogue, ...previewTitles]}
+                  time={Date.parse(utc(when) ?? "") || Date.now()}
                   returning={returning}
                 />
               </div>
@@ -109,7 +133,7 @@ export default function Homepage({ development, canPublish }: { development: boo
           e.preventDefault();
           await submit(
             "home",
-            { revision, scheduledAt, sections },
+            { revision, scheduledAt, sections, note },
             "Draft saved. The live homepage is unchanged.",
           );
         }}
@@ -155,6 +179,18 @@ export default function Homepage({ development, canPublish }: { development: boo
           )}
         </div>
         <p role="status">{message}</p>
+        <p>Last editor · {current.editor}</p>
+        <label>
+          Revision note
+          <input
+            maxLength={240}
+            value={note}
+            onChange={(event) => {
+              setNote(event.target.value);
+              setDirty(true);
+            }}
+          />
+        </label>
         <p className="hint">
           Manual rows support comma-separated catalogue UUIDs and numeric sample IDs 1–12.
         </p>
@@ -165,14 +201,20 @@ export default function Homepage({ development, canPublish }: { development: boo
         {scheduled && !dirty && (
           <p className="hint">
             Revision {revision} is scheduled for{" "}
-            {scheduledAt ? new Date(scheduledAt).toLocaleString() : "a future release"}.
+            {scheduledAt
+              ? new Date(scheduledAt).toLocaleString("en-IN", {
+                  timeZone: "Asia/Kolkata",
+                  timeZoneName: "short",
+                })
+              : "a future release"}
+            .
           </p>
         )}
         <label>
-          Planned release · local time
+          Planned release · India time (IST)
           <input
             type="datetime-local"
-            value={localTime(scheduledAt)}
+            value={indiaTime(scheduledAt)}
             onChange={(e) => {
               set({ ...current, scheduledAt: utc(e.target.value) });
               setDirty(true);
@@ -268,18 +310,18 @@ export default function Homepage({ development, canPublish }: { development: boo
                   <input value={s.filter} onChange={(e) => edit({ filter: e.target.value })} />
                 </label>
                 <label>
-                  Starts
+                  Starts (IST)
                   <input
                     type="datetime-local"
-                    value={localTime(s.startsAt)}
+                    value={indiaTime(s.startsAt)}
                     onChange={(e) => edit({ startsAt: utc(e.target.value) })}
                   />
                 </label>
                 <label>
-                  Ends
+                  Ends (IST)
                   <input
                     type="datetime-local"
-                    value={localTime(s.endsAt)}
+                    value={indiaTime(s.endsAt)}
                     onChange={(e) => edit({ endsAt: utc(e.target.value) })}
                   />
                 </label>
@@ -316,9 +358,11 @@ export default function Homepage({ development, canPublish }: { development: boo
             <p className="hint">
               Restore a previously published revision as an unscheduled draft for review.
             </p>
-            {history.map((sourceRevision) => (
+            {history.map(({ revision: sourceRevision, editor, note }) => (
               <div className="bar" key={sourceRevision}>
-                <span>Revision {sourceRevision}</span>
+                <span>
+                  Revision {sourceRevision} · {editor} · {note}
+                </span>
                 {canPublish && (
                   <button
                     type="button"

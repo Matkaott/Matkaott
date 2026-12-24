@@ -8,11 +8,11 @@ export function currentRights(now: Date) {
   return { territory: "IN", startsAt: { lte: now }, OR: [{ endsAt: null }, { endsAt: { gt: now } }] };
 }
 
-export async function availableTitles(db: Prisma.TransactionClient) {
+export async function availableTitles(db: Prisma.TransactionClient, time = new Date()) {
   const rows = await db.title.findMany({
     where: {
       ...eligibleTitle,
-      rights: { some: currentRights(new Date()) },
+      rights: { some: currentRights(time) },
       OR: [
         { assets: { some: readyAsset } },
         { seasons: { some: { episodes: { some: { assets: { some: readyAsset } } } } } },

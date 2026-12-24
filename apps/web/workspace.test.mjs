@@ -91,7 +91,7 @@ test("staff workspace protects home revisions, permissions and subscriber operat
   const schedule = revision => call("home/schedule", { revision });
   const restore = (revision, sourceRevision) => call("home/restore", { revision, sourceRevision });
   const current = await latest();
-  assert.ok(current.history.includes(draft.revision));
+  assert.ok(current.history.some(item => item.revision === draft.revision && item.editor === "Test editor"));
   assert.equal(current.scheduledAt, null);
   assert.equal((await schedule(current.revision)).status, 400);
   assert.equal((await restore(current.revision, next.revision)).status, 400);
@@ -133,6 +133,10 @@ test("staff workspace protects home revisions, permissions and subscriber operat
     return response.json();
   };
   const original = await save(curated);
+  assert.equal((await call("home?previewAt=invalid")).status, 400);
+  const beforeRights = await (await call("home?previewAt=2000-01-01T00:00:00Z")).json();
+  assert.ok(!beforeRights.titles.some(t => t.id === title.id));
+  assert.ok((await latest()).titles.some(t => t.id === title.id));
   assert.equal((await publish(original.revision)).status, 200);
   assert.ok((await live()).titles.some(t => t.id === title.id));
   const newer = await save(sections);
