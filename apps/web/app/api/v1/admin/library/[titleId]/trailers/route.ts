@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { auth, invalid, json, jsonValue, response, trailerInput, unavailable } from "../../_lib";
+import { editTitle } from "../../publication";
 
 export async function POST(request: Request, context: { params: Promise<{ titleId: string }> }) {
   const permission = await auth(request, "admin.library.trailer.create");
@@ -11,12 +12,7 @@ export async function POST(request: Request, context: { params: Promise<{ titleI
   try {
     const { approvedForPreview, captions, ...assetInput } = parsed.data;
     if (assetInput.state === "READY" || approvedForPreview) return invalid();
-    const trailer = await permission.db.$transaction(async (tx) => {
-      const title = await tx.title.findUnique({
-        where: { id: titleId },
-        select: { id: true },
-      });
-      if (!title) return null;
+    const trailer = await editTitle(permission, titleId, "trailer.create", async (tx) => {
       const asset = await tx.playableAsset.create({
         data: {
           ...assetInput,
@@ -33,7 +29,7 @@ export async function POST(request: Request, context: { params: Promise<{ titleI
         include: { asset: true },
       });
     });
-    return trailer ? response(trailer, 201) : invalid();
+    return trailer instanceof Response ? trailer : response(trailer, 201);
   } catch {
     return unavailable();
   }

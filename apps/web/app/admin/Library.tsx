@@ -4,8 +4,9 @@ import Image from "next/image";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import LibraryUpload from "./LibraryUpload";
 import styles from "./Library.module.css";
+import Publication, { type PublicationTitle } from "./Publication";
 
-type Title = {
+type Title = Partial<PublicationTitle> & {
   id: string;
   name: string;
   format: "SERIES" | "MOVIE" | "SHORT_FILM";
@@ -86,7 +87,15 @@ function parseCaptionText(value: string) {
   return captions;
 }
 
-function CaptionsEditor({ asset, onMessage }: { asset: LibraryAsset; onMessage: (message: string) => void }) {
+function CaptionsEditor({
+  asset,
+  onMessage,
+  onSaved,
+}: {
+  asset: LibraryAsset;
+  onMessage: (message: string) => void;
+  onSaved: () => Promise<void>;
+}) {
   const [draft, setDraft] = useState(() => captionText(asset.captions));
   useEffect(() => {
     setDraft(captionText(asset.captions));
@@ -103,6 +112,7 @@ function CaptionsEditor({ asset, onMessage }: { asset: LibraryAsset; onMessage: 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ captions }),
     });
+    if (result.ok) await onSaved();
     onMessage(result.ok ? "Captions saved." : "Captions could not be saved for this asset.");
   }
 
@@ -130,13 +140,22 @@ function CaptionsEditor({ asset, onMessage }: { asset: LibraryAsset; onMessage: 
 const formatLabel = (format: Title["format"]) =>
   ({ SERIES: "Series", MOVIE: "Movie", SHORT_FILM: "Short film" })[format];
 
-export default function Library({ editable, simulateUploads }: { editable: boolean; simulateUploads: boolean }) {
+export default function Library({
+  editable,
+  canPublish,
+  simulateUploads,
+}: {
+  editable: boolean;
+  canPublish: boolean;
+  simulateUploads: boolean;
+}) {
   const [titles, setTitles] = useState<Title[]>([]);
   const [selected, setSelected] = useState<Title | null>(null);
   const [name, setName] = useState("");
   const [format, setFormat] = useState<Title["format"]>("MOVIE");
   const [synopsis, setSynopsis] = useState("");
   const [message, setMessage] = useState("");
+  const [dirty, setDirty] = useState(false);
   const [genres, setGenres] = useState("");
   const [languages, setLanguages] = useState("");
   const [descriptors, setDescriptors] = useState("");
@@ -164,6 +183,7 @@ export default function Library({ editable, simulateUploads }: { editable: boole
     });
     const detail = result.ok ? ((await result.json()) as Title) : title;
     setSelected(detail);
+    setDirty(false);
     setName(detail.name);
     setFormat(detail.format);
     setSynopsis(detail.synopsis || "");
@@ -248,8 +268,8 @@ export default function Library({ editable, simulateUploads }: { editable: boole
     });
     setMessage(result.ok ? "Metadata updated." : "Metadata update failed.");
     if (result.ok) {
-      setSelected((await result.json()) as Title);
-      await load();
+      await selectTitle(selected);
+      await load(query);
     }
   }
 
@@ -315,12 +335,66 @@ export default function Library({ editable, simulateUploads }: { editable: boole
   function assetEditor(asset: LibraryAsset) {
     return (
       <div key={asset.id}>
-        <CaptionsEditor asset={asset} onMessage={setMessage} />
+        <CaptionsEditor
+          asset={asset}
+          onMessage={setMessage}
+          onSaved={async () => {
+            if (selected) await selectTitle(selected);
+          }}
+        />
         {simulateUploads && asset.state !== "READY" && <LibraryUpload assetId={asset.id} />}
       </div>
     );
   }
 
+  const locked = selected?.state === "PUBLISHED" && !canPublish;
+  const newDraft = selected && (
+    <button
+      type="button"
+      onClick={() => {
+        setSelected(null);
+        setName("");
+        setSynopsis("");
+        setGenres("");
+        setLanguages("");
+        setDescriptors("");
+        setIndiaAvailable(false);
+        setDirty(false);
+      }}
+    >
+      New draft
+    </button>
+  );
+  const publication = selected?.missing && selected.history && selected.revision && (
+    <Publication
+      key={selected.id}
+      title={{
+        id: selected.id,
+        state: selected.state,
+        revision: selected.revision,
+        missing: selected.missing,
+        history: selected.history,
+      }}
+      canEdit={editable}
+      canPublish={canPublish}
+      dirty={dirty}
+      onMessage={setMessage}
+      onReload={async () => {
+        await selectTitle(selected);
+        await load(query);
+      }}
+    />
+  );
+  const indiaRights =
+    selected?.rights
+      ?.filter((r) => r.territory === "IN")
+      .map((r) =>
+        [
+          new Date(r.startsAt).toLocaleString(),
+          r.endsAt ? new Date(r.endsAt).toLocaleString() : "open",
+        ].join(" – "),
+      )
+      .join(", ") || "Unset";
   const titleAssets =
     selected?.assets?.filter((a) => !selected.trailers?.some((t) => t.asset.id === a.id)) ?? [];
 
@@ -412,33 +486,32 @@ export default function Library({ editable, simulateUploads }: { editable: boole
             {!titles.length && <p className={styles.empty}>No titles yet. Start a draft on the right.</p>}
           </div>
         </section>
-        {!editable ? (
+        {!editable || locked ? (
           <section className={styles.panel}>
-            <h2>{selected?.name ?? "Select a title"}</h2>
-            <p>{selected?.synopsis}</p>
-            <p>{selected?.genres?.join(", ")}</p>
-            <p>{selected?.rating}</p>
+            <div className={styles.panelHeader}>
+              <h2>{selected?.name ?? "Select a title"}</h2>
+              {editable && newDraft}
+            </div>
+            {selected && (
+              <div className={styles.detailBlock}>
+                {editable && locked && (
+                  <p>This title is live. Only staff with publishing permission can edit it.</p>
+                )}
+                <p>{selected.synopsis || "No synopsis"}</p>
+                <p>Genres · {selected.genres?.join(", ") || "Unset"}</p>
+                <p>Languages · {selected.languages?.join(", ") || "Unset"}</p>
+                <p>Rating · {selected.rating || "Unset"}</p>
+                <p>Descriptors · {selected.descriptors?.join(", ") || "Unset"}</p>
+                <p>India rights · {indiaRights}</p>
+              </div>
+            )}
+            {publication}
           </section>
         ) : (
           <section className={styles.panel} aria-labelledby="draft-heading">
             <div className={styles.panelHeader}>
               <h2 id="draft-heading">{selected ? selected.name : "New title draft"}</h2>
-              {selected && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelected(null);
-                    setName("");
-                    setSynopsis("");
-                    setGenres("");
-                    setLanguages("");
-                    setDescriptors("");
-                    setIndiaAvailable(false);
-                  }}
-                >
-                  New draft
-                </button>
-              )}
+              {newDraft}
             </div>
             {!selected && (
               <form className={styles.form} onSubmit={create}>
@@ -478,8 +551,14 @@ export default function Library({ editable, simulateUploads }: { editable: boole
             )}
             {selected && (
               <div className={styles.detail}>
+                {publication}
                 <h2>Edit metadata</h2>
-                <form className={styles.form} onSubmit={saveMetadata} key={selected.id}>
+                <form
+                  className={styles.form}
+                  onSubmit={saveMetadata}
+                  onChange={() => setDirty(true)}
+                  key={`${selected.id}:${selected.revision}`}
+                >
                   <label>
                     Cast
                     <input name="cast" defaultValue={selected.credits?.cast ?? ""} />
@@ -489,16 +568,7 @@ export default function Library({ editable, simulateUploads }: { editable: boole
                     <input name="rating" maxLength={40} defaultValue={selected.rating ?? ""} />
                   </label>
                   <p>
-                    India rights ·{" "}
-                    {selected.rights
-                      ?.filter((r) => r.territory === "IN")
-                      .map((r) =>
-                        [
-                          new Date(r.startsAt).toLocaleString(),
-                          r.endsAt ? new Date(r.endsAt).toLocaleString() : "open",
-                        ].join(" – "),
-                      )
-                      .join(", ") || "Unset"}
+                    India rights · {indiaRights}
                   </p>
                   <label>
                     Replace India windows from (local time)

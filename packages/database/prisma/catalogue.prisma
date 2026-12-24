@@ -43,6 +43,8 @@ model Title {
   indiaAvailable Boolean       @default(false)
   artwork      Json?
   state        TitleState      @default(DRAFT)
+  // Every staff edit or publication step increments this and appends a TitleRevision.
+  revision     Int             @default(1)
   createdAt    DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
   seasons      Season[]
@@ -51,8 +53,22 @@ model Title {
   rights       TitleRight[]
   watchlist    WatchlistEntry[]
   artworks     Artwork[]
+  revisions    TitleRevision[]
 
   @@index([state, createdAt])
+}
+
+model TitleRevision {
+  titleId   String         @db.Uuid
+  title     Title          @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  revision  Int
+  action    String
+  note      String?
+  staffId   String?        @db.Uuid
+  staff     StaffIdentity? @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@id([titleId, revision])
 }
 
 model Season {

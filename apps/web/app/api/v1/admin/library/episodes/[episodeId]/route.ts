@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { auth, episodeInput, invalid, json, response, unavailable } from "../../_lib";
+import { auth, episodeInput, episodeTitle, invalid, json, response, unavailable } from "../../_lib";
+import { editTitle } from "../../publication";
 
 export async function PATCH(request: Request, context: { params: Promise<{ episodeId: string }> }) {
   const permission = await auth(request, "admin.library.episode.update");
@@ -9,7 +10,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ episo
   const parsed = episodeInput.partial().safeParse(await json(request));
   if (!parsed.success) return invalid();
   try {
-    const episode = await permission.db.$transaction(async (tx) => {
+    const titleId = await episodeTitle(permission, episodeId);
+    const episode = await editTitle(permission, titleId, "episode.update", async (tx) => {
       const current = await tx.episode.findUniqueOrThrow({ where: { id: episodeId } });
       const number = parsed.data.number;
       if (number && number !== current.number) {
@@ -28,7 +30,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ episo
         data: parsed.data,
       });
     });
-    return response(episode);
+    return episode instanceof Response ? episode : response(episode);
   } catch {
     return unavailable();
   }

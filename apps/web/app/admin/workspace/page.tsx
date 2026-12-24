@@ -227,6 +227,7 @@ export default function Workspace() {
                   ) : active[0] === "Library" ? (
                     <Library
                       editable={staff.permissions.includes("catalogue.write")}
+                      canPublish={staff.permissions.includes("publish.write")}
                       simulateUploads={staff.development && staff.permissions.includes("media.upload")}
                     />
                   ) : active[0] === "Subscribers" ? (

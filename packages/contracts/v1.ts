@@ -142,6 +142,15 @@ export type HomeResponse = z.infer<typeof homeResponse>;
 export type HomeDraft = z.infer<typeof homeDraft>;
 export type PublishHomeResponse = z.infer<typeof publishHomeResponse>;
 
+export const readinessItems = ["MEDIA", "RIGHTS", "RATING", "DESCRIPTORS", "INDIA_AVAILABILITY"] as const;
+export type ReadinessItem = (typeof readinessItems)[number];
+export const titleActions = ["submit", "approve", "publish", "return"] as const;
+export type TitleAction = (typeof titleActions)[number];
+export const titleActionRequest = z.strictObject({
+  revision: z.int().positive(),
+  note: z.string().trim().max(240).optional(),
+});
+
 export const errorResponse = z.strictObject({
   error: z.union([
     z.strictObject({ code: z.enum(["INVALID_REQUEST", "FORBIDDEN", "INTERNAL_ERROR", "LEASE_EXPIRED", "STALE_REVISION"]) }),
@@ -149,6 +158,7 @@ export const errorResponse = z.strictObject({
       code: z.enum(["RATE_LIMITED", "UNAVAILABLE"]),
       retryAfterSeconds: z.int().positive(),
     }),
+    z.strictObject({ code: z.literal("NOT_READY"), missing: z.array(z.enum(readinessItems)).min(1) }),
   ]),
 });
 

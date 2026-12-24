@@ -264,6 +264,18 @@ Open `/admin` with a provisioned staff identity and MFA. Publishers can inspect 
 
 Open `/` and sign in with the configured local OTP to review pricing. After placing an order, use the simulated notification described above from a separate test sender. The pending page polls for server confirmation. Send success false to test retry, or true to see the receipt. Prototype artwork is served only with `MATKA_ENV=development`. Saving a homepage revision leaves the live version unchanged. Artwork crops stay in the database pending CDN configuration.
 
+### Publishing titles
+
+Open a title in the Library to see its Publication panel. A title can be approved or published only when all of these hold:
+
+- Processed video that is not a trailer. A series needs one for every episode.
+- An India rights window that is open now.
+- The rating `U`, at least one content descriptor and **Available in India**.
+
+Any other rating stays blocked until the age policy is agreed ([issue 11](https://github.com/Matkaott/Matkaott/issues/11)). Editors with `catalogue.write` choose **Submit for review**. Staff with `publish.write` approve, publish or return the title, and may publish a draft directly. The same steps are `POST /api/v1/admin/library/{titleId}/{submit|approve|publish|return}` with the current `revision` and an optional `note`. An outdated revision returns `STALE_REVISION` and an incomplete title returns `NOT_READY` with the missing items.
+
+Every edit and step adds a revision showing who made it. Editing an approved title returns it to draft. Editing a published title also needs `publish.write`, goes live at once, and returns the title to draft if it no longer meets a requirement. The exception is video: a new episode can be added to a live series, and it becomes available when its video is ready. Notes appear in the title history and stay out of the audit log. Approving a trailer for preview is a separate step and adds no title revision.
+
 ### Discovery preview
 
 In development, open Home after simulated payment. The sample catalogue uses the twelve prototype posters. Search by title, genre or cast, filter by format and open a card to inspect its details. My List is local to the preview and resets on reload. The twelve preview posters remain separate from the seeded subscriber screening.

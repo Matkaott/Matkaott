@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { auth, invalid, json, response, seasonInput, unavailable } from "../../_lib";
+import { editTitle } from "../../publication";
 
 export async function GET(request: Request, context: { params: Promise<{ titleId: string }> }) {
   const permission = await auth(request, "admin.library.season.list");
@@ -28,11 +29,13 @@ export async function POST(request: Request, context: { params: Promise<{ titleI
   const parsed = seasonInput.safeParse(await json(request));
   if (!parsed.success) return invalid();
   try {
-    const season = await permission.db.season.create({
-      data: { titleId, ...parsed.data },
-      include: { episodes: true },
-    });
-    return response(season, 201);
+    const season = await editTitle(permission, titleId, "season.create", (tx) =>
+      tx.season.create({
+        data: { titleId, ...parsed.data },
+        include: { episodes: true },
+      }),
+    );
+    return season instanceof Response ? season : response(season, 201);
   } catch {
     return unavailable();
   }

@@ -10,6 +10,7 @@ import {
   titleSummary,
   unavailable,
 } from "./_lib";
+import { recordCreation } from "./publication";
 
 const listQuery = z.object({
   q: z.string().trim().max(200).optional(),
@@ -67,13 +68,16 @@ export async function POST(request: Request) {
   if (!parsed.success) return invalid();
   try {
     const { rights, credits, ...input } = parsed.data;
-    const title = await permission.db.title.create({
-      data: {
-        ...input,
-        ...(credits !== undefined ? { credits: jsonValue(credits) } : {}),
-        rights: rights ? { create: rights } : undefined,
-      },
-      include: titleInclude(),
+    const title = await permission.db.$transaction(async (tx) => {
+      const { id } = await tx.title.create({
+        data: {
+          ...input,
+          ...(credits !== undefined ? { credits: jsonValue(credits) } : {}),
+          rights: rights ? { create: rights } : undefined,
+        },
+      });
+      await recordCreation(tx, permission.staffId, id);
+      return tx.title.findUniqueOrThrow({ where: { id }, include: titleInclude() });
     });
     return response(titleSummary(title), 201);
   } catch {

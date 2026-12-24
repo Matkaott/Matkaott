@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { missingRequirements } from "../../../availability";
 import {
   auth,
   invalid,
@@ -10,6 +11,7 @@ import {
   titleSummary,
   unavailable,
 } from "../_lib";
+import { editTitle } from "../publication";
 
 const id = z.uuid();
 
@@ -23,7 +25,9 @@ export async function GET(request: Request, context: { params: Promise<{ titleId
       where: { id: titleId },
       include: titleInclude(),
     });
-    return title ? response(titleSummary(title)) : invalid();
+    if (!title) return invalid();
+    const missing = await missingRequirements(permission.db, titleId);
+    return response({ ...titleSummary(title), missing });
   } catch {
     return unavailable();
   }
@@ -38,19 +42,23 @@ export async function PATCH(request: Request, context: { params: Promise<{ title
   if (!parsed.success) return invalid();
   try {
     const { rights, credits, ...input } = parsed.data;
-    const title = await permission.db.$transaction(async (tx) => {
+    const edited = await editTitle(permission, titleId, "update", async (tx) => {
       if (rights) {
         await tx.titleRight.deleteMany({ where: { titleId } });
       }
-      return tx.title.update({
+      await tx.title.update({
         where: { id: titleId },
         data: {
           ...input,
           ...(credits !== undefined ? { credits: jsonValue(credits) } : {}),
           rights: rights ? { create: rights } : undefined,
         },
-        include: titleInclude(),
       });
+    });
+    if (edited instanceof Response) return edited;
+    const title = await permission.db.title.findUniqueOrThrow({
+      where: { id: titleId },
+      include: titleInclude(),
     });
     return response(titleSummary(title));
   } catch {

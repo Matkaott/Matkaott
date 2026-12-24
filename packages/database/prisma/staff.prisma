@@ -16,6 +16,7 @@ model StaffIdentity {
   mfaChallenges    StaffMfaChallenge[]
   auditRecords     StaffAuditRecord[]
   homeVersions     HomeVersion[]
+  titleRevisions   TitleRevision[]
 }
 
 model StaffRole {

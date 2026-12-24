@@ -3,6 +3,7 @@ import type { Prisma } from "@matka/database";
 import { z } from "zod";
 import { apiError } from "../../errors";
 import { authorize } from "../staff";
+import { editTitle, type Staff } from "./publication";
 
 export const titleInput = z.strictObject({
   name: z.string().trim().min(1).max(300),
@@ -62,9 +63,21 @@ export const trailerInput = z.strictObject({
   approvedForPreview: z.boolean().optional(),
 });
 
+export async function episodeTitle({ db }: Staff, id: string | undefined) {
+  const episode = await db.episode.findUnique({
+    where: { id },
+    select: { season: { select: { titleId: true } } },
+  });
+  return episode?.season.titleId;
+}
+
+export async function seasonTitle({ db }: Staff, id: string) {
+  return (await db.season.findUnique({ where: { id }, select: { titleId: true } }))?.titleId;
+}
+
 export async function createAsset(
   request: Request,
-  permission: { db: Prisma.TransactionClient; staffId: string },
+  permission: Staff,
   fixed: { titleId?: string; episodeId?: string } = {},
 ) {
   const parsed = assetInput.safeParse(await json(request));
@@ -78,24 +91,11 @@ export async function createAsset(
   };
   if (Boolean(input.titleId) === Boolean(input.episodeId)) return invalid();
   try {
-    if (
-      input.titleId &&
-      !(await permission.db.title.findUnique({
-        where: { id: input.titleId },
-        select: { id: true },
-      }))
-    )
-      return invalid();
-    if (
-      input.episodeId &&
-      !(await permission.db.episode.findUnique({
-        where: { id: input.episodeId },
-        select: { id: true },
-      }))
-    )
-      return invalid();
-    const asset = await permission.db.playableAsset.create({ data: input });
-    return response(asset, 201);
+    const titleId = input.titleId ?? (await episodeTitle(permission, input.episodeId));
+    const asset = await editTitle(permission, titleId, "asset.create", (tx) =>
+      tx.playableAsset.create({ data: input }),
+    );
+    return asset instanceof Response ? asset : response(asset, 201);
   } catch {
     return unavailable();
   }
@@ -168,6 +168,14 @@ type LibraryTitle = {
   credits: unknown;
   indiaAvailable: boolean;
   state: string;
+  revision: number;
+  revisions?: {
+    revision: number;
+    action: string;
+    note: string | null;
+    createdAt: Date;
+    staff: { displayName: string } | null;
+  }[];
   seasons?: LibrarySeason[];
   assets?: unknown[];
   trailers?: unknown[];
@@ -192,6 +200,11 @@ export function titleSummary(input: unknown) {
     credits: title.credits,
     indiaAvailable: title.indiaAvailable,
     state: title.state,
+    revision: title.revision,
+    history: title.revisions?.map(({ staff, ...entry }) => ({
+      ...entry,
+      editor: staff?.displayName ?? "System",
+    })),
     seasons: title.seasons?.map((season) => ({
       id: season.id,
       number: season.number,
@@ -243,6 +256,12 @@ export function titleInclude() {
     },
     assets: true,
     trailers: { include: { asset: true } },
+    revisions: {
+      orderBy: { revision: "desc" as const },
+      take: 20,
+      omit: { titleId: true, staffId: true },
+      include: { staff: { select: { displayName: true } } },
+    },
     rights: true,
     artworks: {
       orderBy: { createdAt: "desc" as const },

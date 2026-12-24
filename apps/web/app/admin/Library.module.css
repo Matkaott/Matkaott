@@ -277,6 +277,15 @@
   border-radius: 50%;
   object-fit: cover;
 }
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.steps button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
 .placeholder {
   display: flex;
   gap: 0.5rem;

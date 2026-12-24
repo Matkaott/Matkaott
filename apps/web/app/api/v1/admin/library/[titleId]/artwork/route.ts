@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import { z } from "zod";
 import { auth, invalid, response, unavailable } from "../../_lib";
+import { editTitle } from "../../publication";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
@@ -53,29 +54,28 @@ export async function POST(request: Request, context: { params: Promise<{ titleI
           .toBuffer(),
       })),
     );
-    const title = await permission.db.title.findUnique({
-      where: { id: titleId },
-      select: { id: true },
-    });
-    if (!title) return invalid();
-    const artwork = await permission.db.artwork.create({
-      data: {
-        titleId,
-        altText: altText.data,
-        original,
-        originalMime: file.type,
-        width: metadata.width,
-        height: metadata.height,
-        crops: {
-          create: crops.map((crop) => ({
-            ...crop,
-            altText: altText.data,
-            mime: "image/webp",
-          })),
+    const { width, height } = metadata;
+    const artwork = await editTitle(permission, titleId, "artwork.create", (tx) =>
+      tx.artwork.create({
+        data: {
+          titleId,
+          altText: altText.data,
+          original,
+          originalMime: file.type,
+          width,
+          height,
+          crops: {
+            create: crops.map((crop) => ({
+              ...crop,
+              altText: altText.data,
+              mime: "image/webp",
+            })),
+          },
         },
-      },
-      include: { crops: true },
-    });
+        include: { crops: true },
+      }),
+    );
+    if (artwork instanceof Response) return artwork;
     return response(
       {
         id: artwork.id,
