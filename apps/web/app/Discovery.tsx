@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Section } from "@matka/contracts/v1";
+import { searchLimit, type Section } from "@matka/contracts/v1";
 import {
   catalogue,
   findTitles,
@@ -12,6 +12,7 @@ import {
 } from "./sample-catalogue";
 import s from "./Discovery.module.css";
 import DemoPlayer from "./DemoPlayer";
+import { useTitleSearch } from "./useTitleSearch";
 
 function Art({ title }: { title: Title }) {
   if (typeof title.id === "string") return <span aria-hidden className={s.art} style={{ background: "#302e39" }} />;
@@ -213,6 +214,9 @@ export default function Discovery({
   const [saved, setSaved] = useState<Title["id"][]>(returning ? [3, 8] : []);
   const root = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  // Signed-in viewers search the catalogue. The staff preview filters its own titles.
+  const live = Boolean(account);
+  const found = useTitleSearch(live && page === "Search" ? { query, format } : null);
   function go(next: string) {
     setPage(next);
     root.current?.scrollIntoView({ block: "start" });
@@ -229,7 +233,19 @@ export default function Discovery({
     saved,
     toggle: (id) => setSaved((ids) => (ids.includes(id) ? ids.filter((item) => item !== id) : [id, ...ids])),
   };
-  const items = page === "Search" ? findTitles(query, format, titles) : titles.filter((t) => saved.includes(t.id));
+  const known: Title[] = [
+    ...titles,
+    ...found.items.filter((item) => !titles.some((other) => other.id === item.id)),
+  ];
+  const samples = titles.filter((t) => typeof t.id === "number");
+  const items =
+    page !== "Search"
+      ? known.filter((t) => saved.includes(t.id))
+      : live
+        ? found.items
+        : findTitles(query, format, titles);
+  const sampleItems = live && page === "Search" ? findTitles(query, format, samples) : [];
+  const count = `${items.length}${found.more ? "+" : ""} ${items.length === 1 && !found.more ? "title" : "titles"}`;
   const rows = sections
     .map((section) => ({ section, titles: resolveSection(section, time, saved, returning, titles) }))
     .filter((row) => row.titles.length);
@@ -277,6 +293,7 @@ export default function Discovery({
                 type="search"
                 aria-label="Search titles, genres and cast"
                 placeholder="Search titles, genres and cast"
+                maxLength={searchLimit}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -293,20 +310,42 @@ export default function Discovery({
             </>
           )}
           <p role="status">
-            {items.length
-              ? `${items.length} ${items.length === 1 ? "title" : "titles"}`
-              : page === "Search"
-                ? "No matches. Try a different title, cast member or genre."
-                : "Your list is empty. Add a title from its details."}
+            {page === "Search" && live && found.failed
+              ? "Search is unavailable. Please try again."
+              : page === "Search" && live && found.loading
+                ? "Searching…"
+                : items.length
+                  ? count
+                  : page === "Search"
+                    ? "No matches. Try a different title, cast member or genre."
+                    : "Your list is empty. Add a title from its details."}
           </p>
           <div className={s.grid}>
             {items.map((t) => (
               <Card key={t.id} title={t} open={open} />
             ))}
           </div>
+          {page === "Search" && live && (found.failed || found.more) && (
+            <div className={s.actions}>
+              <button type="button" onClick={found.failed ? found.retry : found.more}>
+                {found.failed ? "Try again" : "Show more"}
+              </button>
+            </div>
+          )}
+          {sampleItems.length > 0 && (
+            <section aria-label="Sample titles">
+              <h2>Sample titles</h2>
+              <p>Development examples, not part of the catalogue.</p>
+              <div className={s.grid}>
+                {sampleItems.map((t) => (
+                  <Card key={t.id} title={t} open={open} />
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       )}
-      {title && titles.some(item => item.id === title.id) && <Details title={title} actions={actions} close={() => open(null)} />}
+      {title && known.some(item => item.id === title.id) && <Details title={title} actions={actions} close={() => open(null)} />}
     </div>
   );
 }

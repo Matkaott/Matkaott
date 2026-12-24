@@ -264,6 +264,17 @@ Open `/admin` with a provisioned staff identity and MFA. Publishers can inspect 
 
 Open `/` and sign in with the configured local OTP to review pricing. After placing an order, use the simulated notification described above from a separate test sender. The pending page polls for server confirmation. Send success false to test retry, or true to see the receipt. Prototype artwork is served only with `MATKA_ENV=development`. Saving a homepage revision leaves the live version unchanged. Artwork crops stay in the database pending CDN configuration.
 
+### Browsing and searching titles
+
+`GET /api/v1/titles` needs a viewer session. It returns only titles viewers may watch now, using the same availability rule as the homepage and playback. All filters are optional and combine:
+
+- `q` matches part of a title, genre or cast name. Title matches come first.
+- `genre` and `cast` match one whole genre or cast name, ignoring case.
+- `format` is `Series`, `Film` or `Short film`.
+- `limit` (1 to 100, default 20) and `offset` select a page. `page.nextOffset` is null on the last page.
+
+Unknown, repeated or invalid parameters return `INVALID_REQUEST`.
+
 ### Publishing titles
 
 Open a title in the Library to see its Publication panel. A title can be approved or published only when all of these hold:
@@ -278,7 +289,7 @@ Every edit and step adds a revision showing who made it. Editing an approved tit
 
 ### Discovery preview
 
-In development, open Home after simulated payment. The sample catalogue uses the twelve prototype posters. Search by title, genre or cast, filter by format and open a card to inspect its details. My List is local to the preview and resets on reload. The twelve preview posters remain separate from the seeded subscriber screening.
+In development, open Home after simulated payment. The sample catalogue uses the twelve prototype posters. Open a card to inspect its details. Search shows matching catalogue titles first, then matching samples under **Sample titles**. My List is local to the preview and resets on reload. The twelve preview posters remain separate from the seeded subscriber screening.
 
 In the staff Homepage editor, choose Preview draft to test unsaved rows at a local time, phone width or with a returning sample viewer. Manual filters accept comma-separated sample IDs 1–12 in poster order. Rankings and viewer activity are examples. With `homepage.publish`, choose **Publish saved revision** after saving. Refresh the development subscriber homepage to see the published rows. A concurrent save or publication invalidates the old revision. For a scheduled release, set **Planned release** in India time (IST, UTC+05:30), save, then choose **Schedule saved revision**. Saving a new revision or restoring a prior one supersedes that schedule. To roll back, choose **Restore revision** in the history, review the unscheduled draft and publish it. Only previously published revisions can be restored. History shows the editor and revision note. Preview time checks rights windows and section dates in IST against the current catalogue state.
 

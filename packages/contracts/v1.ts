@@ -115,16 +115,32 @@ export const publishHomeRequest = z.strictObject({ revision: z.int().positive() 
 export const scheduleHomeResponse = publishHomeRequest.extend({ scheduledAt: z.iso.datetime() });
 export const restoreHomeRequest = publishHomeRequest.extend({ sourceRevision: z.int().positive() });
 export const homeLayout = publishHomeRequest.extend({ sections: z.array(section).min(1).max(50) });
+export const titleFormats = ["Series", "Film", "Short film"] as const;
+export type TitleFormat = (typeof titleFormats)[number];
+export const titleCard = z.strictObject({
+  id: z.uuid(),
+  name: z.string(),
+  format: z.enum(titleFormats),
+  genre: z.string(),
+  cast: z.array(z.string()),
+  story: z.string(),
+});
+export type TitleCard = z.infer<typeof titleCard>;
+export const searchLimit = 100;
+const text = z.string().trim().max(searchLimit).optional();
+// q matches part of a title, genre or cast name. genre and cast match one whole name.
+export const titlesQuery = pageQuery.extend({
+  q: text,
+  genre: text,
+  cast: text,
+  format: z.enum(titleFormats).optional(),
+});
+export type TitlesQuery = z.infer<typeof titlesQuery>;
+export const titlesResponse = z.strictObject({ items: z.array(titleCard), page: pageInfo });
+export type TitlesResponse = z.infer<typeof titlesResponse>;
 export const homeResponse = homeLayout.extend({
   sections: z.array(section).max(50),
-  titles: z.array(z.strictObject({
-    id: z.uuid(),
-    name: z.string(),
-    format: z.enum(["Series", "Film", "Short film"]),
-    genre: z.string(),
-    cast: z.array(z.string()),
-    story: z.string(),
-  })),
+  titles: z.array(titleCard),
 });
 export const homeDraft = homeLayout.extend({ scheduledAt: date });
 export const saveHomeRequest = homeDraft.extend({ note: z.string().trim().max(240).optional() });
