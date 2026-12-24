@@ -1,5 +1,5 @@
 import { type ReadinessItem, readinessItems } from "@matka/contracts/v1";
-import { enqueue } from "./enqueue.js";
+import { enqueue, maxJobAttempts } from "./enqueue.js";
 import type { Prisma } from "./generated/client.js";
 
 type Tx = Prisma.TransactionClient;
@@ -10,8 +10,13 @@ export const titleTopic = "title.publish";
 export const eligibleTitle = { state: "PUBLISHED", indiaAvailable: true, rating: "U" } as const;
 export const readyAsset = { state: "READY", trailers: { none: {} } } as const;
 
+// India rights that have not ended, whether or not they have started.
+function openRights(now: Date) {
+  return { territory: "IN", OR: [{ endsAt: null }, { endsAt: { gt: now } }] };
+}
+
 export function currentRights(now: Date) {
-  return { territory: "IN", startsAt: { lte: now }, OR: [{ endsAt: null }, { endsAt: { gt: now } }] };
+  return { ...openRights(now), startsAt: { lte: now } };
 }
 
 // Lists what still blocks publication at the given time. Stricter than viewer eligibility
@@ -39,8 +44,8 @@ export async function missingRequirements(db: Tx, titleId: string, at = new Date
 
 // Serializes edits and publication steps on one title.
 export async function lockTitle(tx: Tx, titleId: string) {
-  const [title] = await tx.$queryRaw<{ state: State; revision: number }[]>`
-    SELECT state, revision FROM "Title" WHERE id = ${titleId}::uuid FOR UPDATE`;
+  const [title] = await tx.$queryRaw<{ state: State; revision: number; publishAt: Date | null }[]>`
+    SELECT state, revision, "publishAt" FROM "Title" WHERE id = ${titleId}::uuid FOR UPDATE`;
   return title;
 }
 
@@ -98,7 +103,9 @@ export async function publishScheduledTitle(
     },
     select: { id: true },
   });
-  const missing = publisher ? await missingRequirements(tx, titleId) : [];
+  // The database clock makes the job due, so never judge it before the release time.
+  const releaseAt = new Date(Math.max(Date.now(), title.publishAt?.getTime() ?? 0));
+  const missing = publisher ? await missingRequirements(tx, titleId, releaseAt) : [];
   const blocked = !publisher ? "Scheduled permission revoked"
     : missing.length ? "Publication requirements missing" : null;
   const next = revision + 1;
@@ -116,12 +123,13 @@ export async function publishScheduledTitle(
 }
 
 // A schedule is stuck once it is due and no job can still run it.
-export async function stuckSchedules(tx: Tx, now = new Date()) {
+export async function stuckSchedules(tx: Tx, titleId: string | null = null, now = new Date()) {
   const rows = await tx.$queryRaw<{ id: string }[]>`
     SELECT t.id FROM "Title" t
-    WHERE t.state = 'SCHEDULED' AND t."publishAt" <= ${now} AND NOT EXISTS (
+    WHERE t.state = 'SCHEDULED' AND t."publishAt" <= ${now}
+      AND (${titleId}::uuid IS NULL OR t.id = ${titleId}::uuid) AND NOT EXISTS (
       SELECT 1 FROM "Job" j WHERE j.topic = ${titleTopic} AND j.key = t.id::text || ':' || t.revision
-        AND j."completedAt" IS NULL AND j.attempts < 5)
+        AND j."completedAt" IS NULL AND j.attempts < ${maxJobAttempts})
     LIMIT 50`;
   return rows.map(({ id }) => id);
 }
@@ -129,7 +137,7 @@ export async function stuckSchedules(tx: Tx, now = new Date()) {
 // Live titles whose India rights have all ended. A later window keeps the title published.
 const noRightsLeft = (now: Date) => ({
   state: "PUBLISHED" as const,
-  rights: { none: { territory: "IN", OR: [{ endsAt: null }, { endsAt: { gt: now } }] } },
+  rights: { none: openRights(now) },
 });
 
 export async function expiredTitles(tx: Tx, now = new Date()) {
@@ -140,7 +148,7 @@ export async function expiredTitles(tx: Tx, now = new Date()) {
 // Both repeat their check under the title lock, so a concurrent staff step wins.
 export async function releaseStuckSchedule(tx: Tx, titleId: string) {
   const title = await lockTitle(tx, titleId);
-  if (!title || !(await stuckSchedules(tx)).includes(titleId)) return false;
+  if (!title || !(await stuckSchedules(tx, titleId)).length) return false;
   await recordTitle(tx, null, titleId, {
     action: "schedule_failed", reason: "Scheduled release did not run", state: "DRAFT",
     revision: title.revision + 1,

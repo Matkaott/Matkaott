@@ -20,8 +20,18 @@ export function runTitlePublication() {
 }
 
 // Catches what no job reports: rights that ran out and schedules whose retries are used up.
-// One transaction per title keeps each within Prisma's time limit.
+// One transaction per title keeps each within Prisma's time limit, and one failure
+// does not hold back the rest.
 export async function runTitleReconciliation() {
-  for (const id of await stuckSchedules(db)) await db.$transaction((tx) => releaseStuckSchedule(tx, id));
-  for (const id of await expiredTitles(db)) await db.$transaction((tx) => withdrawExpiredTitle(tx, id));
+  const steps = [
+    ...(await stuckSchedules(db)).map((id) => [id, releaseStuckSchedule] as const),
+    ...(await expiredTitles(db)).map((id) => [id, withdrawExpiredTitle] as const),
+  ];
+  for (const [titleId, step] of steps) {
+    try {
+      await db.$transaction((tx) => step(tx, titleId));
+    } catch {
+      console.error(JSON.stringify({ event: "title.reconcile.failed", titleId }));
+    }
+  }
 }

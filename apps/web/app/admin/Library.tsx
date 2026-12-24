@@ -347,7 +347,7 @@ export default function Library({
     );
   }
 
-  const locked = selected?.state === "PUBLISHED" && !canPublish;
+  const locked = ["PUBLISHED", "SCHEDULED"].includes(selected?.state ?? "") && !canPublish;
   const newDraft = selected && (
     <button
       type="button"
@@ -496,7 +496,7 @@ export default function Library({
             {selected && (
               <div className={styles.detailBlock}>
                 {editable && locked && (
-                  <p>This title is live. Only staff with publishing permission can edit it.</p>
+                  <p>This title is live or scheduled. Only staff with publishing permission can edit it.</p>
                 )}
                 <p>{selected.synopsis || "No synopsis"}</p>
                 <p>Genres · {selected.genres?.join(", ") || "Unset"}</p>

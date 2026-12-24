@@ -1,6 +1,4 @@
-import { db, type Job, type Prisma } from "@matka/database";
-
-const maxAttempts = 5;
+import { db, type Job, maxJobAttempts, type Prisma } from "@matka/database";
 
 export function runNext(
   topic: string,
@@ -10,7 +8,7 @@ export function runNext(
     const [job] = await tx.$queryRaw<Job[]>`
       SELECT * FROM "Job"
       WHERE "topic" = ${topic} AND "completedAt" IS NULL
-        AND "attempts" < ${maxAttempts} AND "availableAt" <= now()
+        AND "attempts" < ${maxJobAttempts} AND "availableAt" <= now()
       ORDER BY "availableAt", "key"
       LIMIT 1 FOR UPDATE SKIP LOCKED
     `;
@@ -28,7 +26,7 @@ export function runNext(
           "availableAt" = clock_timestamp() + interval '30 seconds'
         WHERE "topic" = ${topic} AND "key" = ${key}
       `;
-      return attempts + 1 === maxAttempts ? "failed" : "retry";
+      return attempts + 1 === maxJobAttempts ? "failed" : "retry";
     }
     await tx.$executeRaw`
       UPDATE "Job" SET "attempts" = "attempts" + 1, "completedAt" = clock_timestamp()

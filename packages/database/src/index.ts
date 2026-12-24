@@ -12,7 +12,7 @@ export const db = new PrismaClient({
 });
 
 export type { Job, Prisma } from "./generated/client.js";
-export { enqueue } from "./enqueue.js";
+export { enqueue, maxJobAttempts } from "./enqueue.js";
 export {
   expiredTitles,
   publishScheduledTitle,

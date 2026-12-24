@@ -22,7 +22,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ trail
         (current.asset.state !== "READY" ||
           !current.asset.providerLibraryId ||
           !current.asset.providerVideoId ||
-          !["READY", "PUBLISHED"].includes(current.title.state))
+          !["READY", "SCHEDULED", "PUBLISHED"].includes(current.title.state))
       )
         return null;
       return tx.trailer.update({

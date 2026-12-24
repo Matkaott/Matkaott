@@ -1,15 +1,13 @@
 import "server-only";
 import type { TitleAction } from "@matka/contracts/v1";
 import type { Prisma } from "@matka/database";
+import { auditTitle, lockTitle, missingRequirements, recordTitle, scheduleTitle } from "@matka/database/title";
 import { apiError } from "../../errors";
 import type { authorize } from "../staff";
 
 type Tx = Prisma.TransactionClient;
 type State = Prisma.TitleGetPayload<{ select: { state: true } }>["state"];
 export type Staff = Exclude<Awaited<ReturnType<typeof authorize>>, Response>;
-
-// The shared rules load on demand, like the database package itself.
-const rules = () => import("@matka/database/title");
 
 const transitions: Record<TitleAction, { from: State[]; to: State; ready: boolean; reason: string }> = {
   submit: { from: ["DRAFT", "WITHDRAWN"], to: "REVIEW", ready: false, reason: "Submitted for review" },
@@ -27,7 +25,6 @@ const transitions: Record<TitleAction, { from: State[]; to: State; ready: boolea
 };
 
 export async function recordCreation(tx: Tx, staffId: string, titleId: string) {
-  const { recordTitle } = await rules();
   await recordTitle(tx, staffId, titleId, { action: "create", reason: "Created title", state: "DRAFT", revision: 1 });
 }
 
@@ -35,7 +32,6 @@ export async function changeState(
   { db, staffId }: Staff, titleId: string, action: TitleAction,
   input: { revision: number; note?: string; publishAt?: string },
 ) {
-  const { auditTitle, lockTitle, missingRequirements, recordTitle, scheduleTitle } = await rules();
   const { from, to, ready, reason } = transitions[action];
   const publishAt = input.publishAt ? new Date(input.publishAt) : null;
   return db.$transaction(async (tx) => {
@@ -68,20 +64,20 @@ export async function changeState(
   });
 }
 
-// Runs every catalogue edit. Published titles need publishing permission, approval and
+// Runs every catalogue edit. Published and scheduled titles need publishing permission, approval and
 // schedules never survive an edit, and a live title that loses a requirement leaves the catalogue.
 export async function editTitle<T>(
   { db, staffId, permissions }: Staff, titleId: string | null | undefined, action: string,
   edit: (tx: Tx) => Promise<T>,
 ): Promise<T | Response> {
   if (!titleId) return apiError({ code: "INVALID_REQUEST" });
-  const { auditTitle, lockTitle, missingRequirements, recordTitle } = await rules();
   return db.$transaction(async (tx) => {
     const title = await lockTitle(tx, titleId);
     if (!title) return apiError({ code: "INVALID_REQUEST" });
     const live = title.state === "PUBLISHED";
-    if (live && !permissions.has("publish.write")) {
-      await auditTitle(tx, staffId, titleId, action, "Published title needs publishing permission",
+    // Editing also cancels a schedule, which is a publishing decision.
+    if ((live || title.state === "SCHEDULED") && !permissions.has("publish.write")) {
+      await auditTitle(tx, staffId, titleId, action, "Released or scheduled title needs publishing permission",
         { revision: title.revision }, "DENIED");
       return apiError({ code: "FORBIDDEN" });
     }

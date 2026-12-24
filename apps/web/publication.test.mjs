@@ -303,6 +303,41 @@ test("title publication", async (t) => {
     assert.equal(await onSale(id), true);
   });
 
+  await t.test("changing a scheduled title needs publishing permission", async (t) => {
+    const id = await draft(t, content);
+    assert.equal((await publisher.act(id, "schedule", { publishAt: later() })).status, 200);
+    await rejects(await content.patch(`library/${id}`, { synopsis: "Changed" }), 403, { code: "FORBIDDEN" });
+    assert.equal((await publisher.read(id)).state, "SCHEDULED");
+  });
+
+  await t.test("a trailer can still be approved while its title is scheduled", async (t) => {
+    const id = await draft(t, admin);
+    const trailer = await (await admin.post(`library/${id}/trailers`, {})).json();
+    await fixtureDb.playableAsset.update({
+      where: { id: trailer.asset.id },
+      data: { state: "READY", providerLibraryId: "development", providerVideoId: trailer.asset.id },
+    });
+    assert.equal((await admin.act(id, "schedule", { publishAt: later() })).status, 200);
+    const response = await admin.patch(`library/trailers/${trailer.id}`, { approvedForPreview: true });
+    assert.equal(response.status, 200);
+    assert.equal((await admin.read(id)).state, "SCHEDULED");
+  });
+
+  await t.test("rights that start at the release still count if the worker clock lags", async (t) => {
+    const publishAt = later(5000);
+    const starting = { territory: "IN", startsAt: publishAt, endsAt: null };
+    const id = await draft(t, admin, { ...complete, rights: [starting] });
+    assert.equal((await admin.act(id, "schedule", { publishAt })).status, 200);
+    const { revision } = await admin.read(id);
+    // The database already considers the job due, a few seconds before this process does.
+    await fixtureDb.job.update({
+      where: { topic_key: { topic: "title.publish", key: `${id}:${revision}` } },
+      data: { availableAt: new Date(0) },
+    });
+    await drain();
+    assert.equal((await admin.read(id)).state, "PUBLISHED");
+  });
+
   await t.test("rights may start at the release time but must cover it", async (t) => {
     const embargoed = await draft(t, admin, { ...complete, rights: [window(hour)] });
     assert.equal((await admin.act(embargoed, "schedule", { publishAt: later(2 * hour) })).status, 200);
@@ -315,7 +350,7 @@ test("title publication", async (t) => {
 
   await t.test("editing, returning or rescheduling supersedes the earlier schedule", async (t) => {
     for (const cancel of [
-      (id) => content.patch(`library/${id}`, { synopsis: "Changed" }),
+      (id) => admin.patch(`library/${id}`, { synopsis: "Changed" }),
       (id) => publisher.act(id, "return"),
     ]) {
       const id = await draft(t, content);
