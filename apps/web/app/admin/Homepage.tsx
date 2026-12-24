@@ -1,44 +1,56 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Discovery from "../Discovery";
+import { catalogue } from "../sample-catalogue";
 import { admin, localTime, utc } from "./client";
-import { layouts, sources, type Section, type HomeDraft as Draft, type PublishHomeResponse } from "@matka/contracts/v1";
+import { layouts, sources, type Section, type EditorHomeResponse as HomeInfo } from "@matka/contracts/v1";
 
-export default function Homepage({
-  development,
-  canPublish,
-}: {
-  development: boolean;
-  canPublish: boolean;
-}) {
+export default function Homepage({ development, canPublish }: { development: boolean; canPublish: boolean }) {
   const [preview, show] = useState(false);
   const [when, at] = useState("");
   const [mobile, resize] = useState(false);
   const [returning, change] = useState(false);
-  const [draft, set] = useState<Draft>();
+  const [draft, set] = useState<HomeInfo>();
   const [message, say] = useState("");
   const [busy, wait] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const load = useCallback(
-    () =>
-      admin<Draft>("home")
-        .then((value) => {
-          set(value);
-          setDirty(false);
-          say("");
-        })
-        .catch((e) => say(e.message)),
-    [],
-  );
+  const load = useCallback(async () => {
+    try {
+      const value = await admin<HomeInfo>("home");
+      set(value);
+      setDirty(false);
+      say("");
+      return true;
+    } catch (e) {
+      say((e as Error).message);
+      return false;
+    }
+  }, []);
   useEffect(() => {
     void load();
   }, [load]);
   if (!draft) return <p role="status">{message || "Loading draft…"}</p>;
-  const { sections, revision, scheduledAt } = draft;
+  const current = draft;
+  const { sections, revision, scheduledAt, history, scheduled } = current;
+  const publishTitle = dirty ? "Save your edits before publishing" : undefined;
+  const scheduleTitle = dirty ? "Save your edits before scheduling" : undefined;
+  const restoreTitle = dirty ? "Save your edits before restoring" : undefined;
+  async function submit(path: string, body: object, success: string) {
+    wait(true);
+    try {
+      await admin(path, body);
+      if (await load()) say(success);
+    } catch (e) {
+      say((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+
   function move(from: number, to: number) {
     const copy = sections.slice();
     copy.splice(to, 0, ...copy.splice(from, 1));
-    set({ revision, scheduledAt, sections: copy });
+    set({ ...current, sections: copy });
     setDirty(true);
     say(`Moved to position ${to + 1}`);
   }
@@ -51,7 +63,7 @@ export default function Homepage({
             <button type="button" aria-expanded={preview} onClick={() => show(!preview)}>
               {preview ? "Hide preview" : "Preview draft"}
             </button>
-            <span>Sample titles 1–12 · Blank manual rows use the sample collection</span>
+            <span>Sample titles 1–12</span>
           </div>
           {preview && (
             <>
@@ -81,6 +93,7 @@ export default function Homepage({
                 <Discovery
                   key={String(returning)}
                   sections={sections}
+                  titles={[...catalogue, ...current.titles]}
                   time={when ? Date.parse(when) : Date.now()}
                   returning={returning}
                 />
@@ -94,16 +107,11 @@ export default function Homepage({
         className="stack"
         onSubmit={async (e) => {
           e.preventDefault();
-          wait(true);
-          try {
-            set(await admin<Draft>("home", { revision, scheduledAt, sections }));
-            setDirty(false);
-            say("Draft saved. The live homepage is unchanged.");
-          } catch (e) {
-            say((e as Error).message);
-          } finally {
-            wait(false);
-          }
+          await submit(
+            "home",
+            { revision, scheduledAt, sections },
+            "Draft saved. The live homepage is unchanged.",
+          );
         }}
       >
         <div className="bar">
@@ -123,33 +131,50 @@ export default function Homepage({
             <button
               type="button"
               disabled={busy || dirty}
-              title={dirty ? "Save your edits before publishing" : undefined}
-              onClick={async () => {
-                wait(true);
-                try {
-                  const next = await admin<PublishHomeResponse>("home/publish", { revision });
-                  set(next);
-                  setDirty(false);
-                  say(`Published revision ${next.publishedRevision}.`);
-                } catch (e) {
-                  say((e as Error).message);
-                } finally {
-                  wait(false);
-                }
-              }}
+              title={publishTitle}
+              onClick={() => submit("home/publish", { revision }, `Published revision ${revision}.`)}
             >
               Publish saved revision
             </button>
           )}
+          {canPublish && (
+            <button
+              type="button"
+              disabled={busy || dirty || scheduled || !scheduledAt || Date.parse(scheduledAt) <= Date.now()}
+              title={
+                scheduled
+                  ? "This revision is already scheduled"
+                  : !scheduledAt || Date.parse(scheduledAt) <= Date.now()
+                    ? "Set a future planned release before scheduling"
+                    : scheduleTitle
+              }
+              onClick={() => submit("home/schedule", { revision }, `Scheduled revision ${revision}.`)}
+            >
+              Schedule saved revision
+            </button>
+          )}
         </div>
         <p role="status">{message}</p>
+        <p className="hint">
+          Manual rows support comma-separated catalogue UUIDs and numeric sample IDs 1–12.
+        </p>
+        <p className="hint">
+          Saving a newer revision cancels any pending schedule. Save first, then schedule the saved revision
+          again when it is ready.
+        </p>
+        {scheduled && !dirty && (
+          <p className="hint">
+            Revision {revision} is scheduled for{" "}
+            {scheduledAt ? new Date(scheduledAt).toLocaleString() : "a future release"}.
+          </p>
+        )}
         <label>
           Planned release · local time
           <input
             type="datetime-local"
             value={localTime(scheduledAt)}
             onChange={(e) => {
-              set({ ...draft, scheduledAt: utc(e.target.value) });
+              set({ ...current, scheduledAt: utc(e.target.value) });
               setDirty(true);
             }}
           />
@@ -157,8 +182,7 @@ export default function Homepage({
         {sections.map((s, i) => {
           function edit(patch: Partial<Section>) {
             set({
-              revision,
-              scheduledAt,
+              ...current,
               sections: sections.map((item, index) => (index === i ? { ...s, ...patch } : item)),
             });
             setDirty(true);
@@ -189,7 +213,7 @@ export default function Homepage({
                   type="button"
                   disabled={sections.length < 2}
                   onClick={() => {
-                    set({ ...draft, sections: sections.filter((_, j) => i !== j) });
+                    set({ ...current, sections: sections.filter((_, j) => i !== j) });
                     setDirty(true);
                   }}
                 >
@@ -268,7 +292,7 @@ export default function Homepage({
           disabled={sections.length >= 50}
           onClick={() => {
             set({
-              ...draft,
+              ...current,
               sections: [
                 ...sections,
                 {
@@ -286,6 +310,35 @@ export default function Homepage({
         >
           + Add section
         </button>
+        {history.length > 0 && (
+          <fieldset className="panel">
+            <legend>Revision history</legend>
+            <p className="hint">
+              Restore a previously published revision as an unscheduled draft for review.
+            </p>
+            {history.map((sourceRevision) => (
+              <div className="bar" key={sourceRevision}>
+                <span>Revision {sourceRevision}</span>
+                {canPublish && (
+                  <button
+                    type="button"
+                    disabled={busy || dirty}
+                    title={restoreTitle}
+                    onClick={() =>
+                      submit(
+                        "home/restore",
+                        { revision, sourceRevision },
+                        `Restored revision ${sourceRevision} as an unscheduled draft.`,
+                      )
+                    }
+                  >
+                    Restore revision {sourceRevision}
+                  </button>
+                )}
+              </div>
+            ))}
+          </fieldset>
+        )}
       </form>
     </>
   );

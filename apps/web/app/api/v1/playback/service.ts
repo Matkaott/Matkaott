@@ -1,4 +1,5 @@
 import "server-only";
+import { currentRights, eligibleTitle, readyAsset } from "../availability";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@matka/database";
@@ -93,13 +94,6 @@ export async function playback(request: Request, action: string) {
   } catch {
     return apiError({ code: "UNAVAILABLE", retryAfterSeconds: 30 });
   }
-}
-
-const eligibleTitle = { state: "PUBLISHED", indiaAvailable: true, rating: "U" } as const;
-const readyAsset = { state: "READY", trailers: { none: {} } } as const;
-
-function currentRights(now: Date) {
-  return { territory: "IN", startsAt: { lte: now }, OR: [{ endsAt: null }, { endsAt: { gt: now } }] };
 }
 
 export async function demoSeries(request: Request) {

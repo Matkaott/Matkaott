@@ -31,3 +31,10 @@ test("preview honors manual order, limits, half-open windows and viewer state", 
     [2],
   );
 });
+
+test("curated catalogue IDs only resolve against currently available titles", () => {
+  const film = { ...catalogue[0], id: "17d81900-3082-45ed-a862-01718d221700" };
+  const section = { source: "Manual", filter: film.id, visible: true, limit: 5 };
+  assert.deepEqual(resolveSection(section, Date.now(), [], false, [film]), [film]);
+  assert.deepEqual(resolveSection(section, Date.now(), [], false, catalogue), []);
+});

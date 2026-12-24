@@ -61,8 +61,13 @@ test("staff workspace protects home revisions, permissions and subscriber operat
   const next = await race.find(r => r.ok).json();
   assert.equal(next.publishedRevision, draft.revision);
   assert.equal((await call("home", { ...edit, revision: draft.revision })).status, 409);
-  const published = await live();
-  assert.deepEqual(published, { revision: draft.revision, sections: draft.sections });
+  const liveLayout = async () => {
+    const { revision, sections } = await live();
+    return { revision, sections };
+  };
+  const published = await liveLayout();
+  assert.equal(published.revision, draft.revision);
+  assert.deepEqual(published.sections, draft.sections);
   assert.equal(await fixtureDb.staffAuditRecord.count({
     where: { actorStaffId: staffId, action: "home.publish", outcome: "SUCCESS" },
   }), 1);
@@ -71,17 +76,96 @@ test("staff workspace protects home revisions, permissions and subscriber operat
   const saved = await call("home", { revision: next.revision, sections, scheduledAt: "2099-01-01T00:00:00Z" });
   assert.equal(saved.status, 201);
   const pending = await saved.json();
-  assert.deepEqual(await live(), published);
+  assert.deepEqual(await liveLayout(), published);
   await fixtureDb.$executeRaw`ALTER TABLE "HomeVersion" ADD CONSTRAINT "test_publish_failure"
     CHECK ("publishedAt" IS NULL OR "scheduledAt" IS DISTINCT FROM TIMESTAMPTZ '2099-01-01 00:00:00Z') NOT VALID`;
   try {
     assert.equal((await publish(pending.revision)).status, 503);
-    assert.deepEqual(await live(), published);
+    assert.deepEqual(await liveLayout(), published);
   } finally {
     await fixtureDb.$executeRaw`ALTER TABLE "HomeVersion" DROP CONSTRAINT "test_publish_failure"`;
   }
   assert.equal((await publish(pending.revision)).status, 200);
   assert.equal((await live()).revision, pending.revision);
+  const latest = async () => (await call("home")).json();
+  const schedule = revision => call("home/schedule", { revision });
+  const restore = (revision, sourceRevision) => call("home/restore", { revision, sourceRevision });
+  const current = await latest();
+  assert.ok(current.history.includes(draft.revision));
+  assert.equal(current.scheduledAt, null);
+  assert.equal((await schedule(current.revision)).status, 400);
+  assert.equal((await restore(current.revision, next.revision)).status, 400);
+  assert.equal((await restore(draft.revision, draft.revision)).status, 409);
+  for (const action of ["schedule", "restore"]) {
+    assert.equal((await call(`home/${action}`, { revision: current.revision }, content.cookie)).status, 403);
+  }
+  const restored = await restore(current.revision, draft.revision);
+  assert.equal(restored.status, 201);
+  const copy = await restored.json();
+  assert.deepEqual(copy.sections, draft.sections);
+  assert.equal(copy.scheduledAt, null);
+  assert.equal((await live()).revision, pending.revision);
+  const due = new Date(Date.now() + 3000);
+  const planned = await (await call("home", { ...edit, revision: copy.revision, scheduledAt: due })).json();
+  assert.equal((await schedule(planned.revision)).status, 201);
+  assert.equal((await schedule(planned.revision)).status, 409);
+  assert.equal((await latest()).scheduled, true);
+  const { runHomePublication } = await import("../worker/dist/home.js");
+  assert.equal(await runHomePublication(), "idle");
+  assert.equal((await live()).revision, pending.revision);
+  await new Promise(resolve => setTimeout(resolve, due.getTime() - Date.now() + 100));
+  assert.equal(await runHomePublication(), "completed");
+  assert.equal(await runHomePublication(), "idle");
+  assert.equal((await live()).revision, planned.revision);
+  assert.equal((await latest()).scheduled, false);
+  // Restore a curated row after its title has lost its rights.
+  const title = await fixtureDb.title.create({
+    data: {
+      name: "Curated film", format: "MOVIE", state: "PUBLISHED", indiaAvailable: true, rating: "U",
+      assets: { create: { state: "READY" } },
+      rights: { create: { territory: "IN", startsAt: new Date(Date.now() - 60000) } },
+    },
+  });
+  const curated = [{ ...sections[0], source: "Manual", filter: title.id }];
+  const save = async (rows, scheduledAt = null) => {
+    const response = await call("home", { revision: (await latest()).revision, sections: rows, scheduledAt });
+    assert.equal(response.status, 201);
+    return response.json();
+  };
+  const original = await save(curated);
+  assert.equal((await publish(original.revision)).status, 200);
+  assert.ok((await live()).titles.some(t => t.id === title.id));
+  const newer = await save(sections);
+  assert.equal((await publish(newer.revision)).status, 200);
+  await fixtureDb.titleRight.updateMany({ where: { titleId: title.id }, data: { endsAt: new Date() } });
+  const restoredDraft = await (await restore((await latest()).revision, original.revision)).json();
+  assert.equal((await publish(restoredDraft.revision)).status, 200);
+  assert.deepEqual((await live()).sections, []);
+  assert.ok(!(await latest()).titles.some(t => t.id === title.id));
+  assert.ok(!JSON.stringify(await live()).includes(title.id));
+  await fixtureDb.titleRight.updateMany({ where: { titleId: title.id }, data: { endsAt: null } });
+  assert.ok((await live()).titles.some(t => t.id === title.id));
+  await fixtureDb.title.update({ where: { id: title.id }, data: { state: "WITHDRAWN" } });
+  assert.ok(!JSON.stringify(await live()).includes(title.id));
+
+  const publisher = await staffSession("publisher");
+  const cancelled = await save(sections, new Date(Date.now() + 60000));
+  assert.equal((await call("home/schedule", { revision: cancelled.revision }, publisher.cookie)).status, 201);
+  await fixtureDb.staffIdentity.update({ where: { id: publisher.staffId }, data: { disabledAt: new Date() } });
+  await fixtureDb.job.updateMany({
+    where: { topic: "home.publish", key: String(cancelled.revision) }, data: { availableAt: new Date(0) },
+  });
+  assert.equal(await runHomePublication(), "completed");
+  assert.equal((await live()).revision, restoredDraft.revision);
+
+  const obsolete = await save(sections, new Date(Date.now() + 60000));
+  assert.equal((await schedule(obsolete.revision)).status, 201);
+  await save(sections);
+  await fixtureDb.job.updateMany({
+    where: { topic: "home.publish", key: String(obsolete.revision) }, data: { availableAt: new Date(0) },
+  });
+  assert.equal(await runHomePublication(), "completed");
+  assert.equal((await live()).revision, restoredDraft.revision);
   assert.equal((await call("workspace", { theme: "dark" })).status, 200);
   assert.equal((await (await call("workspace")).json()).theme, "dark");
   const role = { operation: "role", name: "Guest editor", choices: [], reason: "Test setup" };

@@ -112,8 +112,27 @@ const section = z
   .refine((s) => !s.startsAt || !s.endsAt || Date.parse(s.startsAt) < Date.parse(s.endsAt));
 export type Section = z.infer<typeof section>;
 export const publishHomeRequest = z.strictObject({ revision: z.int().positive() });
-export const homeResponse = publishHomeRequest.extend({ sections: z.array(section).min(1).max(50) });
-export const homeDraft = homeResponse.extend({ scheduledAt: date });
+export const scheduleHomeResponse = publishHomeRequest.extend({ scheduledAt: z.iso.datetime() });
+export const restoreHomeRequest = publishHomeRequest.extend({ sourceRevision: z.int().positive() });
+export const homeLayout = publishHomeRequest.extend({ sections: z.array(section).min(1).max(50) });
+export const homeResponse = homeLayout.extend({
+  sections: z.array(section).max(50),
+  titles: z.array(z.strictObject({
+    id: z.uuid(),
+    name: z.string(),
+    format: z.enum(["Series", "Film", "Short film"]),
+    genre: z.string(),
+    cast: z.array(z.string()),
+    story: z.string(),
+  })),
+});
+export const homeDraft = homeLayout.extend({ scheduledAt: date });
+export const editorHomeResponse = homeDraft.extend({
+  history: z.array(z.int().positive()),
+  scheduled: z.boolean(),
+  titles: homeResponse.shape.titles,
+});
+export type EditorHomeResponse = z.infer<typeof editorHomeResponse>;
 export const publishHomeResponse = homeDraft.extend({ publishedRevision: z.int().positive() });
 export type HomeResponse = z.infer<typeof homeResponse>;
 export type HomeDraft = z.infer<typeof homeDraft>;

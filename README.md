@@ -12,8 +12,8 @@ Open http://localhost:3000 for the viewer. The same Next.js App Router app
 protects /admin with a separate staff session and server-side permissions.
 See [staff authentication and roles](.docs/staff-auth.md).
 
-The worker emits one JSON startup event and exits. Development watch mode
-restarts it on source changes. No production job topics are registered yet.
+Without DATABASE_URL the worker emits one JSON startup event and exits. With DATABASE_URL it polls the homepage publication queue. Development watch mode
+restarts it on source changes.
 Both apps consume the event contract and shared TypeScript settings in
 packages/. Restart pnpm dev after editing shared packages.
 
@@ -252,7 +252,7 @@ retain their keys for deduplication.
 Keep handlers short enough for Prisma's five-second transaction timeout.
 A crash or aborted transaction releases the claim without recording an attempt.
 External effects require the same idempotency key at the destination.
-The startup command only checks configuration until a domain handler exists.
+With DATABASE_URL configured, the worker processes the `home.publish` topic.
 
 Run `pnpm build`, then set DATABASE_URL for an isolated migrated database
 and run `pnpm --filter @matka/worker test:db`. Tests use unique topics and
@@ -268,7 +268,11 @@ Open `/` and sign in with the configured local OTP to review pricing. After plac
 
 In development, open Home after simulated payment. The sample catalogue uses the twelve prototype posters. Search by title, genre or cast, filter by format and open a card to inspect its details. My List is local to the preview and resets on reload. The twelve preview posters remain separate from the seeded subscriber screening.
 
-In the staff Homepage editor, choose Preview draft to test unsaved rows at a local time, phone width or with a returning sample viewer. Manual filters accept comma-separated sample IDs 1–12 in poster order. Rankings and viewer activity are examples. With `homepage.publish`, choose **Publish saved revision** after saving. Refresh the development subscriber homepage to see the published rows. A concurrent save or publication invalidates the old revision. Scheduled times are stored only. Scheduling and rollback remain follow-up work.
+In the staff Homepage editor, choose Preview draft to test unsaved rows at a local time, phone width or with a returning sample viewer. Manual filters accept comma-separated sample IDs 1–12 in poster order. Rankings and viewer activity are examples. With `homepage.publish`, choose **Publish saved revision** after saving. Refresh the development subscriber homepage to see the published rows. A concurrent save or publication invalidates the old revision. For a scheduled release, set **Planned release** in local time, save, then choose **Schedule saved revision**. Saving a new revision or restoring a prior one supersedes that schedule. To roll back, choose **Restore revision** in the history, review the unscheduled draft and publish it. Only previously published revisions can be restored.
+
+After building, run `pnpm --filter @matka/worker start` with the same runtime DATABASE_URL and MATKA_ENV as the web process. The worker checks for due jobs every five seconds while idle. It checks the publisher’s current permissions and the revision before switching the live version. Jobs survive restarts and use the queue retry policy.
+
+Manual rows also accept comma-separated catalogue UUIDs. The signed-in home API rechecks current India rights, published state, India availability, the U rating and a ready non-trailer asset on every request, including after a restore. Historical layouts retain their original selection rules. The development viewer refreshes on focus. Numeric sample IDs and prototype artwork are for development only.
 
 In the development Library, editors with `media.upload` can select a local video on a pending title, episode or trailer asset. Start the simulated upload, pause or simulate failure, then resume or retry. After reloading the same tab, reselect the same file to restore its checkpoint. Preview plays the local file after simulated encoding. No media is uploaded, and the simulation never marks a catalogue asset ready.
 

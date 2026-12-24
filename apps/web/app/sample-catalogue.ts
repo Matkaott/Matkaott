@@ -3,12 +3,12 @@ import type { Section } from "@matka/contracts/v1";
 export const formats = ["All", "Series", "Film", "Short film"] as const;
 export type Format = (typeof formats)[number];
 export type Title = {
-  id: number;
+  id: number | string;
   name: string;
   format: Exclude<Format, "All">;
   genre: string;
   cast: string[];
-  minutes: number;
+  minutes?: number;
   story: string;
 };
 // Development fixtures follow the approved poster sheet, left to right.
@@ -131,20 +131,20 @@ export const catalogue: Title[] = samples.map(([name, format, genre, a, b, minut
   minutes,
   story,
 }));
-export function findTitles(query: string, format: Format) {
+export function findTitles(query: string, format: Format, items = catalogue) {
   const q = query.trim().toLowerCase();
-  return catalogue.filter(
+  return items.filter(
     (t) =>
       (format === "All" || t.format === format) &&
       [t.name, t.genre, ...t.cast].some((value) => value.toLowerCase().includes(q)),
   );
 }
-export function resolveSection(section: Section, time: number, saved: number[], returning = false) {
+export function resolveSection(section: Section, time: number, saved: Title["id"][], returning = false, items = catalogue) {
   const { visible, startsAt, endsAt, source, filter, limit } = section;
   if (!visible || (startsAt && Date.parse(startsAt) > time) || (endsAt && Date.parse(endsAt) <= time))
     return [];
-  function ordered(ids: number[]) {
-    return [...new Set(ids)].flatMap((id) => catalogue.filter((t) => t.id === id));
+  function ordered(ids: Title["id"][]) {
+    return [...new Set(ids)].flatMap((id) => items.filter((t) => t.id === id));
   }
   const matches = (s: string) => s.toLowerCase().includes(filter.trim().toLowerCase());
   function candidates() {
@@ -155,9 +155,9 @@ export function resolveSection(section: Section, time: number, saved: number[], 
               filter
                 .trim()
                 .split(/[\s,]+/)
-                .map(Number),
+                .map(id => /^\d+$/.test(id) ? Number(id) : id.toLowerCase()),
             )
-          : catalogue;
+          : items;
       case "My list":
         return ordered(saved);
       case "Continue watching":
@@ -165,15 +165,15 @@ export function resolveSection(section: Section, time: number, saved: number[], 
       case "Because you watched":
         return returning ? ordered([2, 12, 6]) : [];
       case "By genre":
-        return catalogue.filter((t) => matches(t.genre));
+        return items.filter((t) => matches(t.genre));
       case "By cast":
-        return catalogue.filter((t) => t.cast.some(matches));
+        return items.filter((t) => t.cast.some(matches));
       case "Recently added episodes":
-        return catalogue.filter((t) => t.format === "Series").reverse();
+        return items.filter((t) => t.format === "Series").reverse();
       case "Coming soon":
         return [];
       case "New releases":
-        return [...catalogue].reverse();
+        return [...items].reverse();
       case "Top 10":
       case "Trending now":
         return ordered([5, 1, 9, 3, 2, 6, 10, 8, 4, 7]);

@@ -14,6 +14,7 @@ import s from "./Discovery.module.css";
 import DemoPlayer from "./DemoPlayer";
 
 function Art({ title }: { title: Title }) {
+  if (typeof title.id === "string") return <span aria-hidden className={s.art} style={{ background: "#302e39" }} />;
   const i = title.id - 1;
   return (
     <span
@@ -26,8 +27,8 @@ function Art({ title }: { title: Title }) {
 type Actions = {
   open: (title: Title) => void;
   search: (query: string) => void;
-  toggle: (id: number) => void;
-  saved: number[];
+  toggle: (id: Title["id"]) => void;
+  saved: Title["id"][];
 };
 function Save({ title, actions }: { title: Title; actions: Actions }) {
   const active = actions.saved.includes(title.id);
@@ -58,7 +59,7 @@ function Shelf({ section, titles, actions }: { section: Section; titles: Title[]
   if (!current) return null;
   if (layout === "Hero carousel" || layout === "Featured" || layout === "Banner")
     return (
-      <section aria-label={name} className={s.feature} data-layout={layout}>
+      <section aria-label={name} className={s.feature} data-layout={layout} style={typeof current.id === "string" ? { backgroundImage: "none" } : undefined}>
         {current.id !== 1 && <Art title={current} />}
         <div className={s.copy} aria-live="polite">
           <small>
@@ -135,11 +136,11 @@ function Details({ title, actions, close }: { title: Title; actions: Actions; cl
             {title.genre} · {title.format}
           </small>
           <h2 id="sample-title">{title.name}</h2>
-          <p>
-            18+ · Hindi · {title.minutes} min{title.format === "Series" ? " per episode" : ""}
-          </p>
+          {typeof title.id === "number" ? (
+            <p>18+ · Hindi · {title.minutes} min{title.format === "Series" ? " per episode" : ""}</p>
+          ) : <p>U</p>}
           <p>{title.story}</p>
-          <p>Content advice · Mature themes</p>
+          {typeof title.id === "number" && <p>Content advice · Mature themes</p>}
         </div>
       </div>
       <div className={s.actions}>
@@ -157,7 +158,7 @@ function Details({ title, actions, close }: { title: Title; actions: Actions; cl
           </button>
         ))}
       </div>
-      {title.format === "Series" && (
+      {typeof title.id === "number" && title.format === "Series" && (
         <>
           <label>
             Season{" "}
@@ -191,6 +192,7 @@ function Details({ title, actions, close }: { title: Title; actions: Actions; cl
 }
 type Props = {
   sections?: Section[];
+  titles?: Title[];
   time?: number;
   returning?: boolean;
   account?: ReactNode;
@@ -198,6 +200,7 @@ type Props = {
 };
 export default function Discovery({
   sections = sampleHome,
+  titles = catalogue,
   time = Date.now(),
   returning = false,
   account,
@@ -207,7 +210,7 @@ export default function Discovery({
   const [query, setQuery] = useState("");
   const [format, setFormat] = useState<Format>("All");
   const [title, open] = useState<Title | null>(null);
-  const [saved, setSaved] = useState<number[]>(returning ? [3, 8] : []);
+  const [saved, setSaved] = useState<Title["id"][]>(returning ? [3, 8] : []);
   const root = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   function go(next: string) {
@@ -226,9 +229,9 @@ export default function Discovery({
     saved,
     toggle: (id) => setSaved((ids) => (ids.includes(id) ? ids.filter((item) => item !== id) : [id, ...ids])),
   };
-  const items = page === "Search" ? findTitles(query, format) : catalogue.filter((t) => saved.includes(t.id));
+  const items = page === "Search" ? findTitles(query, format, titles) : titles.filter((t) => saved.includes(t.id));
   const rows = sections
-    .map((section) => ({ section, titles: resolveSection(section, time, saved, returning) }))
+    .map((section) => ({ section, titles: resolveSection(section, time, saved, returning, titles) }))
     .filter((row) => row.titles.length);
   return (
     <div ref={root} className={s.discovery} data-preview={!account}>
@@ -303,7 +306,7 @@ export default function Discovery({
           </div>
         </div>
       )}
-      {title && <Details title={title} actions={actions} close={() => open(null)} />}
+      {title && titles.some(item => item.id === title.id) && <Details title={title} actions={actions} close={() => open(null)} />}
     </div>
   );
 }

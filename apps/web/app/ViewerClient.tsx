@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./viewer.css";
 import Discovery from "./Discovery";
+import { catalogue } from "./sample-catalogue";
 import { homeResponse, type HomeResponse } from "@matka/contracts/v1";
 
 type Stage = "login" | "otp" | "replace" | "plans" | "checkout" | "pending" | "failed" | "receipt" | "home";
@@ -225,10 +226,13 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
     return items;
   }, []);
 
+  const homeRequest = useRef(0);
   const loadHome = useCallback(async () => {
+    const request = ++homeRequest.current;
     const result = await requestJson<unknown>("/api/v1/home");
+    if (request !== homeRequest.current) return;
     const parsed = homeResponse.safeParse(result.data);
-    if (result.ok && parsed.success) setHome(parsed.data);
+    setHome(result.ok && parsed.success ? parsed.data : null);
   }, []);
 
   useEffect(() => {
@@ -242,7 +246,10 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
     return () => window.removeEventListener("focus", refresh);
   }, [stage, loadPlans]);
   useEffect(() => {
-    if (isDevelopment && stage === "home") void loadHome();
+    if (!isDevelopment || stage !== "home") return;
+    void loadHome();
+    window.addEventListener("focus", loadHome);
+    return () => window.removeEventListener("focus", loadHome);
   }, [isDevelopment, stage, loadHome]);
   useEffect(() => {
     if (retryIn <= 0) return;
@@ -1078,7 +1085,12 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
   return (
     <main className={viewerClass}>
       {isDevelopment ? (
-        <Discovery sections={home?.sections} account={account} brand={<Logo />} />
+        <Discovery
+          sections={home?.sections ?? []}
+          titles={[...catalogue, ...(home?.titles ?? [])]}
+          account={account}
+          brand={<Logo />}
+        />
       ) : (
         account
       )}
