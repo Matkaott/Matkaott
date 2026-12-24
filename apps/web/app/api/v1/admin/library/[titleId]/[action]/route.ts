@@ -1,4 +1,4 @@
-import { titleActionRequest, titleActions } from "@matka/contracts/v1";
+import { scheduleTitleRequest, titleActionRequest, titleActions } from "@matka/contracts/v1";
 import { z } from "zod";
 import { authorize } from "../../../staff";
 import { invalid, json, unavailable } from "../../_lib";
@@ -19,7 +19,8 @@ export async function POST(
     `admin.library.${action}`,
   );
   if (permission instanceof Response) return permission;
-  const input = titleActionRequest.safeParse(await json(request));
+  const schema = action === "schedule" ? scheduleTitleRequest : titleActionRequest;
+  const input = schema.safeParse(await json(request));
   if (!input.success) return invalid();
   return changeState(permission, titleId, action, input.data).catch(unavailable);
 }

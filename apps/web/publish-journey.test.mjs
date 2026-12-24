@@ -58,6 +58,14 @@ test("an editor submits a film and a publisher releases it", { timeout: 60000 },
   await publisher.button("Publish").click();
   await publisher.page.getByText(/changed after you opened it/).waitFor();
   await publisher.page.getByText("A late change").waitFor();
+  assert.ok(await publisher.button("Schedule release").isDisabled());
+  await publisher.page.getByLabel(/Release time/).fill("2099-01-01T10:00");
+  await publisher.button("Schedule release").click();
+  await publisher.page.getByText("Release scheduled.").waitFor();
+  const { publishAt } = await fixtureDb.title.findUniqueOrThrow({ where: { id: title.id } });
+  assert.equal(publishAt.toISOString(), "2099-01-01T04:30:00.000Z");
+  await publisher.page.getByText(/^Releases .*10:00.* IST$/).waitFor();
+
   await publisher.button("Publish").click();
   await publisher.page.getByText("Title published.").waitFor();
   assert.equal(await publisher.button("Publish").count(), 0);
@@ -66,4 +74,7 @@ test("an editor submits a film and a publisher releases it", { timeout: 60000 },
   await editor.page.getByText(title.name, { exact: true }).click();
   await editor.page.getByText(/Only staff with publishing permission can edit/).waitFor();
   assert.equal(await editor.button("Update metadata").count(), 0);
+
+  await publisher.button("Withdraw").click();
+  await publisher.page.getByText("Title withdrawn.").waitFor();
 });

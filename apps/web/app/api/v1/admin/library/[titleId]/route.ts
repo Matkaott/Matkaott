@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { missingRequirements } from "../../../availability";
 import {
   auth,
   invalid,
@@ -21,6 +20,7 @@ export async function GET(request: Request, context: { params: Promise<{ titleId
   const { titleId } = await context.params;
   if (!id.safeParse(titleId).success) return invalid();
   try {
+    const { missingRequirements } = await import("@matka/database/title");
     const title = await permission.db.title.findUnique({
       where: { id: titleId },
       include: titleInclude(),

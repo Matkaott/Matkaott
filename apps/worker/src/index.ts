@@ -4,14 +4,28 @@ console.log(JSON.stringify(startupEvent("worker", process.env.MATKA_ENV)));
 
 if (process.env.DATABASE_URL) {
   const { runHomePublication } = await import("./home.ts");
+  const { runTitlePublication, runTitleReconciliation } = await import("./title.ts");
   const { setTimeout: delay } = await import("node:timers/promises");
+  const queues = [
+    ["home.publish", runHomePublication],
+    ["title.publish", runTitlePublication],
+  ] as const;
   while (true) {
+    let busy = false;
+    for (const [event, run] of queues) {
+      try {
+        const result = await run();
+        if (result === "completed") busy = true;
+        else if (result !== "idle") console.error(JSON.stringify({ event, result }));
+      } catch {
+        console.error(JSON.stringify({ event: `${event}.unavailable` }));
+      }
+    }
+    if (busy) continue;
     try {
-      const result = await runHomePublication();
-      if (result === "completed") continue;
-      if (result !== "idle") console.error(JSON.stringify({ event: "home.publish", result }));
+      await runTitleReconciliation();
     } catch {
-      console.error(JSON.stringify({ event: "home.worker.unavailable" }));
+      console.error(JSON.stringify({ event: "title.reconcile.unavailable" }));
     }
     await delay(5000);
   }

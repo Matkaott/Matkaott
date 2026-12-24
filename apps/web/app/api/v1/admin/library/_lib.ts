@@ -169,6 +169,7 @@ type LibraryTitle = {
   indiaAvailable: boolean;
   state: string;
   revision: number;
+  publishAt: Date | null;
   revisions?: {
     revision: number;
     action: string;
@@ -201,6 +202,7 @@ export function titleSummary(input: unknown) {
     indiaAvailable: title.indiaAvailable,
     state: title.state,
     revision: title.revision,
+    publishAt: title.publishAt,
     history: title.revisions?.map(({ staff, ...entry }) => ({
       ...entry,
       editor: staff?.displayName ?? "System",

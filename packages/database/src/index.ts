@@ -13,4 +13,12 @@ export const db = new PrismaClient({
 
 export type { Job, Prisma } from "./generated/client.js";
 export { enqueue } from "./enqueue.js";
+export {
+  expiredTitles,
+  publishScheduledTitle,
+  releaseStuckSchedule,
+  stuckSchedules,
+  titleTopic,
+  withdrawExpiredTitle,
+} from "./title.js";
 export { editorHome, homeTopic, planHome, publishHome, saveHome } from "./home.js";

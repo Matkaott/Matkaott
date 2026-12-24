@@ -374,6 +374,7 @@ export default function Library({
         revision: selected.revision,
         missing: selected.missing,
         history: selected.history,
+        publishAt: selected.publishAt ?? null,
       }}
       canEdit={editable}
       canPublish={canPublish}

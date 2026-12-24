@@ -45,6 +45,8 @@ model Title {
   state        TitleState      @default(DRAFT)
   // Every staff edit or publication step increments this and appends a TitleRevision.
   revision     Int             @default(1)
+  // Set only while the title is SCHEDULED.
+  publishAt    DateTime?       @db.Timestamptz(3)
   createdAt    DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
   seasons      Season[]

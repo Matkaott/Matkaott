@@ -46,7 +46,7 @@ pnpm workspaces with Turborepo:
 - `apps/web`: one Next.js App Router app for viewers, staff and the `/api/v1` API.
 - `apps/worker`: polls the PostgreSQL job table. Without `DATABASE_URL` it logs a startup event and exits.
 - `packages/contracts`: Zod schemas and types shared by client and server (`@matka/contracts/v1`), plus the `MATKA_ENV` startup check.
-- `packages/database`: Prisma client (`db`), `enqueue`, and homepage draft/publish logic shared by web and worker.
+- `packages/database`: Prisma client (`db`), `enqueue`, and homepage draft/publish logic and title publication rules (`@matka/database/title`) shared by web and worker.
 - `prototype/`: a separate npm project (Vite), outside the workspace. Follow `prototype/AGENTS.md` when changing it.
 
 The apps import the packages' compiled `dist/` output, so rebuild and restart `pnpm dev` after editing a package. The Prisma client is generated into `packages/database/src/generated` (ignored by git) during the build.
@@ -75,12 +75,12 @@ Viewers and staff are entirely separate identities with separate `__Host-` cooki
 - Plan versions are immutable, and edits append a version. Paid access is derived from `AccessGrant` rows by `paidThrough` in `commerce.ts`. Orders and payment events are idempotent.
 - Races are serialized with PostgreSQL advisory locks. OTP admission and playback share a lock keyed on phone number, and state is rechecked after the lock is acquired.
 - One playback lease exists per account. Its generation and rotating token reject stale devices.
-- Title eligibility (published, available in India, U rating, current IN rights, ready non-trailer asset) is defined once in `availability.ts`. Reuse it.
+- Title eligibility (published, available in India, U rating, current IN rights, ready non-trailer asset) is defined once in `packages/database/src/title.ts` and applied by `availability.ts`. Reuse it.
 - Homepage saves create a new `HomeVersion` revision. A save or publish against an old revision returns `STALE_REVISION`.
 
 ### Background jobs
 
-`Job` is a transactional outbox. Call `enqueue(tx, topic, key, payload)` in the same transaction as the business change, with a stable key for deduplication. Worker handlers go through `runNext` in `apps/worker/src/jobs.ts` and must do all writes with the supplied transaction, within Prisma's five-second limit. Failures retry after 30 seconds, up to five attempts. Only `home.publish` has a handler today.
+`Job` is a transactional outbox. Call `enqueue(tx, topic, key, payload)` in the same transaction as the business change, with a stable key for deduplication. Worker handlers go through `runNext` in `apps/worker/src/jobs.ts` and must do all writes with the supplied transaction, within Prisma's five-second limit. Failures retry after 30 seconds, up to five attempts. `home.publish` and `title.publish` have handlers today. The worker also reconciles titles while idle (`apps/worker/src/title.ts`).
 
 ## Gotchas
 

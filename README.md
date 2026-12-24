@@ -12,7 +12,7 @@ Open http://localhost:3000 for the viewer. The same Next.js App Router app
 protects /admin with a separate staff session and server-side permissions.
 See [staff authentication and roles](.docs/staff-auth.md).
 
-Without DATABASE_URL the worker emits one JSON startup event and exits. With DATABASE_URL it polls the homepage publication queue. Development watch mode
+Without DATABASE_URL the worker emits one JSON startup event and exits. With DATABASE_URL it polls the homepage and title publication queues. Development watch mode
 restarts it on source changes.
 Both apps consume the event contract and shared TypeScript settings in
 packages/. Restart pnpm dev after editing shared packages.
@@ -252,7 +252,7 @@ retain their keys for deduplication.
 Keep handlers short enough for Prisma's five-second transaction timeout.
 A crash or aborted transaction releases the claim without recording an attempt.
 External effects require the same idempotency key at the destination.
-With DATABASE_URL configured, the worker processes the `home.publish` topic.
+With DATABASE_URL configured, the worker processes the `home.publish` and `title.publish` topics.
 
 Run `pnpm build`, then set DATABASE_URL for an isolated migrated database
 and run `pnpm --filter @matka/worker test:db`. Tests use unique topics and
@@ -283,9 +283,13 @@ Open a title in the Library to see its Publication panel. A title can be approve
 - An India rights window that is open now.
 - The rating `U`, at least one content descriptor and **Available in India**.
 
-Any other rating stays blocked until the age policy is agreed ([issue 11](https://github.com/Matkaott/Matkaott/issues/11)). Editors with `catalogue.write` choose **Submit for review**. Staff with `publish.write` approve, publish or return the title, and may publish a draft directly. The same steps are `POST /api/v1/admin/library/{titleId}/{submit|approve|publish|return}` with the current `revision` and an optional `note`. An outdated revision returns `STALE_REVISION` and an incomplete title returns `NOT_READY` with the missing items.
+Any other rating stays blocked until the age policy is agreed ([issue 11](https://github.com/Matkaott/Matkaott/issues/11)). Editors with `catalogue.write` choose **Submit for review**. Staff with `publish.write` approve, publish, schedule, return or withdraw the title, and may publish a draft directly. The same steps are `POST /api/v1/admin/library/{titleId}/{submit|approve|publish|return|schedule|withdraw}` with the current `revision` and an optional `note`. An outdated revision returns `STALE_REVISION` and an incomplete title returns `NOT_READY` with the missing items.
 
-Every edit and step adds a revision showing who made it. Editing an approved title returns it to draft. Editing a published title also needs `publish.write`, goes live at once, and returns the title to draft if it no longer meets a requirement. The exception is video: a new episode can be added to a live series, and it becomes available when its video is ready. Notes appear in the title history and stay out of the audit log. Approving a trailer for preview is a separate step and adds no title revision.
+Every edit and step adds a revision showing who made it. Editing an approved title returns it to draft. Editing a published title also needs `publish.write`, goes live at once, and returns the title to draft if it no longer meets a requirement. The exception is video: a new episode can be added to a live series, and it becomes available when its video is ready. Notes appear in the title history and stay out of the audit log.
+
+**Schedule release** takes `publishAt`, an ISO time with an offset (the panel uses India time). The title must meet every requirement as of that time, so rights may start at the release. Editing or returning a scheduled title cancels the schedule, and scheduling again replaces it. When the release is due the worker rechecks the requirements and the scheduler's `publish.write` permission, and returns the title to draft if either fails. **Withdraw** takes a live title off sale.
+
+While idle the worker also withdraws live titles whose India rights have all ended, and returns a scheduled title to draft once its release job has used all five attempts. Approving a trailer for preview is a separate step and adds no title revision.
 
 ### Discovery preview
 

@@ -8,6 +8,7 @@ export type PublicationTitle = {
   id: string;
   state: string;
   revision: number;
+  publishAt: string | null;
   missing: ReadinessItem[];
   history: Array<{
     revision: number;
@@ -54,7 +55,15 @@ const steps: Array<{
     action: "publish",
     label: "Publish",
     done: "Title published.",
-    states: ["DRAFT", "REVIEW", "READY", "WITHDRAWN"],
+    states: ["DRAFT", "REVIEW", "READY", "SCHEDULED", "WITHDRAWN"],
+    publisher: true,
+    gated: true,
+  },
+  {
+    action: "schedule",
+    label: "Schedule release",
+    done: "Release scheduled.",
+    states: ["DRAFT", "REVIEW", "READY", "SCHEDULED", "WITHDRAWN"],
     publisher: true,
     gated: true,
   },
@@ -62,17 +71,27 @@ const steps: Array<{
     action: "return",
     label: "Return to draft",
     done: "Returned to draft.",
-    states: ["REVIEW", "READY"],
+    states: ["REVIEW", "READY", "SCHEDULED"],
+    publisher: true,
+    gated: false,
+  },
+  {
+    action: "withdraw",
+    label: "Withdraw",
+    done: "Title withdrawn.",
+    states: ["PUBLISHED"],
     publisher: true,
     gated: false,
   },
 ];
 
+const indiaTime = (value: string) => new Date(value).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+
 const describe = (entry: PublicationTitle["history"][number]) =>
   [
     entry.action,
     entry.editor,
-    `${new Date(entry.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST`,
+    `${indiaTime(entry.createdAt)} IST`,
     entry.note,
   ]
     .filter(Boolean)
@@ -95,10 +114,17 @@ export default function Publication({
 }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [release, setRelease] = useState("");
   const [latest, ...earlier] = title.history;
   const available = steps.filter(
     (step) => step.states.includes(title.state) && (step.publisher ? canPublish : canEdit),
   );
+
+  // Current rights are not required yet for a release that starts them later.
+  const blocked = (step: (typeof steps)[number]) =>
+    step.action === "schedule"
+      ? !release || title.missing.some((item) => item !== "RIGHTS")
+      : step.gated && title.missing.length > 0;
 
   async function run({ action, done }: (typeof steps)[number]) {
     setBusy(true);
@@ -107,7 +133,12 @@ export default function Publication({
       const result = await fetch(`/api/v1/admin/library/${title.id}/${action}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ revision: title.revision, note }),
+        // India has no daylight saving, so the offset of the entered time is fixed.
+        body: JSON.stringify({
+          revision: title.revision,
+          note,
+          publishAt: action === "schedule" ? `${release}:00+05:30` : undefined,
+        }),
       });
       if (result.ok) setNote("");
       if (result.ok || result.status === 409 || result.status === 422) await onReload();
@@ -117,10 +148,12 @@ export default function Publication({
           : result.status === 409
             ? "This title changed after you opened it. Review the latest version and try again."
             : result.status === 422
-              ? "Not published. Complete the missing requirements first."
+              ? "Not saved. Complete the missing requirements, with rights covering the release time."
               : result.status === 403
                 ? "Access denied. Sign in again or check permissions."
-                : "Could not save this step. Please retry.",
+                : action === "schedule" && result.status === 400
+                  ? "Choose a release time in the future."
+                  : "Could not save this step. Please retry.",
       );
     } catch {
       onMessage("Connection failed. Please retry.");
@@ -135,6 +168,7 @@ export default function Publication({
       <p>
         {title.state} · revision {title.revision}
       </p>
+      {title.publishAt && <p>Releases {indiaTime(title.publishAt)} IST</p>}
       {latest && <p>Last change · {describe(latest)}</p>}
       <ul>
         {readinessItems.map((item) => (
@@ -154,13 +188,21 @@ export default function Publication({
               onChange={(event) => setNote(event.target.value)}
             />
           </div>
+          {available.some((step) => step.action === "schedule") && (
+            <div className={styles.inlineForm}>
+              <label>
+                Release time · India time (IST)
+                <input type="datetime-local" value={release} onChange={(event) => setRelease(event.target.value)} />
+              </label>
+            </div>
+          )}
           <div className={styles.steps}>
             {available.map((step) => (
               <button
                 key={step.action}
                 type="button"
                 className={step.action === "publish" ? styles.primary : styles.secondary}
-                disabled={busy || dirty || (step.gated && title.missing.length > 0)}
+                disabled={busy || dirty || blocked(step)}
                 onClick={() => void run(step)}
               >
                 {step.label}

@@ -160,12 +160,13 @@ export type PublishHomeResponse = z.infer<typeof publishHomeResponse>;
 
 export const readinessItems = ["MEDIA", "RIGHTS", "RATING", "DESCRIPTORS", "INDIA_AVAILABILITY"] as const;
 export type ReadinessItem = (typeof readinessItems)[number];
-export const titleActions = ["submit", "approve", "publish", "return"] as const;
+export const titleActions = ["submit", "approve", "publish", "return", "schedule", "withdraw"] as const;
 export type TitleAction = (typeof titleActions)[number];
 export const titleActionRequest = z.strictObject({
   revision: z.int().positive(),
   note: z.string().trim().max(240).optional(),
 });
+export const scheduleTitleRequest = titleActionRequest.extend({ publishAt: z.iso.datetime({ offset: true }) });
 
 export const errorResponse = z.strictObject({
   error: z.union([

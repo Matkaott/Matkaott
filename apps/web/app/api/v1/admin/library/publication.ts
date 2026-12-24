@@ -1,7 +1,6 @@
 import "server-only";
 import type { TitleAction } from "@matka/contracts/v1";
 import type { Prisma } from "@matka/database";
-import { missingRequirements } from "../../availability";
 import { apiError } from "../../errors";
 import type { authorize } from "../staff";
 
@@ -9,58 +8,41 @@ type Tx = Prisma.TransactionClient;
 type State = Prisma.TitleGetPayload<{ select: { state: true } }>["state"];
 export type Staff = Exclude<Awaited<ReturnType<typeof authorize>>, Response>;
 
-// Serializes edits and publication steps on one title.
-async function lockTitle(tx: Tx, titleId: string) {
-  const [title] = await tx.$queryRaw<{ state: State; revision: number }[]>`
-    SELECT state, revision FROM "Title" WHERE id = ${titleId}::uuid FOR UPDATE`;
-  return title;
-}
+// The shared rules load on demand, like the database package itself.
+const rules = () => import("@matka/database/title");
 
 const transitions: Record<TitleAction, { from: State[]; to: State; ready: boolean; reason: string }> = {
   submit: { from: ["DRAFT", "WITHDRAWN"], to: "REVIEW", ready: false, reason: "Submitted for review" },
   approve: { from: ["REVIEW"], to: "READY", ready: true, reason: "Approved for release" },
   publish: {
-    from: ["DRAFT", "REVIEW", "READY", "WITHDRAWN"], to: "PUBLISHED", ready: true, reason: "Published title",
+    from: ["DRAFT", "REVIEW", "READY", "SCHEDULED", "WITHDRAWN"], to: "PUBLISHED", ready: true,
+    reason: "Published title",
   },
-  return: { from: ["REVIEW", "READY"], to: "DRAFT", ready: false, reason: "Returned to draft" },
+  return: { from: ["REVIEW", "READY", "SCHEDULED"], to: "DRAFT", ready: false, reason: "Returned to draft" },
+  schedule: {
+    from: ["DRAFT", "REVIEW", "READY", "SCHEDULED", "WITHDRAWN"], to: "SCHEDULED", ready: true,
+    reason: "Scheduled release",
+  },
+  withdraw: { from: ["PUBLISHED"], to: "WITHDRAWN", ready: false, reason: "Withdrew title" },
 };
 
-function audit(
-  tx: Tx, staffId: string, titleId: string, action: string, reason: string, metadata: Prisma.InputJsonObject,
-  outcome: "SUCCESS" | "DENIED" = "SUCCESS",
-) {
-  return tx.staffAuditRecord.create({
-    data: {
-      actorStaffId: staffId, action: `admin.library.${action}`, resourceType: "title", resourceId: titleId,
-      reason, outcome, metadata,
-    },
-  });
+export async function recordCreation(tx: Tx, staffId: string, titleId: string) {
+  const { recordTitle } = await rules();
+  await recordTitle(tx, staffId, titleId, { action: "create", reason: "Created title", state: "DRAFT", revision: 1 });
 }
 
-// Notes live in the title history only. The audit log keeps the revision number instead.
-async function record(
-  tx: Tx, staffId: string, titleId: string,
-  { action, reason, note, state, revision }:
-    { action: string; reason: string; note?: string; state: State; revision: number },
+export async function changeState(
+  { db, staffId }: Staff, titleId: string, action: TitleAction,
+  input: { revision: number; note?: string; publishAt?: string },
 ) {
-  await tx.title.update({ where: { id: titleId }, data: { state, revision } });
-  await tx.titleRevision.create({ data: { titleId, revision, action, note: note || null, staffId } });
-  await audit(tx, staffId, titleId, action, reason, { revision });
-}
-
-export function recordCreation(tx: Tx, staffId: string, titleId: string) {
-  return record(tx, staffId, titleId, { action: "create", reason: "Created title", state: "DRAFT", revision: 1 });
-}
-
-export function changeState(
-  { db, staffId }: Staff, titleId: string, action: TitleAction, input: { revision: number; note?: string },
-) {
+  const { auditTitle, lockTitle, missingRequirements, recordTitle, scheduleTitle } = await rules();
   const { from, to, ready, reason } = transitions[action];
+  const publishAt = input.publishAt ? new Date(input.publishAt) : null;
   return db.$transaction(async (tx) => {
     const title = await lockTitle(tx, titleId);
     if (!title) return apiError({ code: "INVALID_REQUEST" });
     const deny = (why: string, detail: Prisma.InputJsonObject = {}) =>
-      audit(tx, staffId, titleId, action, why, { revision: input.revision, ...detail }, "DENIED");
+      auditTitle(tx, staffId, titleId, action, why, { revision: input.revision, ...detail }, "DENIED");
     if (title.revision !== input.revision) {
       await deny("Stale title revision");
       return apiError({ code: "STALE_REVISION" });
@@ -69,40 +51,47 @@ export function changeState(
       await deny("Title state does not allow this step");
       return apiError({ code: "INVALID_REQUEST" });
     }
-    const missing = ready ? await missingRequirements(tx, titleId) : [];
+    if (publishAt && publishAt <= new Date()) {
+      await deny("Release time is not in the future");
+      return apiError({ code: "INVALID_REQUEST" });
+    }
+    // A schedule is judged at its release time, so rights may start later.
+    const missing = ready ? await missingRequirements(tx, titleId, publishAt ?? new Date()) : [];
     if (missing.length) {
       await deny("Publication requirements missing", { missing });
       return apiError({ code: "NOT_READY", missing });
     }
     const revision = title.revision + 1;
-    await record(tx, staffId, titleId, { action, reason, note: input.note, state: to, revision });
+    if (publishAt) await scheduleTitle(tx, staffId, titleId, revision, publishAt, input.note);
+    else await recordTitle(tx, staffId, titleId, { action, reason, note: input.note, state: to, revision });
     return Response.json({ state: to, revision }, { headers: { "Cache-Control": "no-store" } });
   });
 }
 
-// Runs every catalogue edit. Published titles need publishing permission, approval never
-// survives an edit, and a live title that loses a requirement leaves the catalogue.
+// Runs every catalogue edit. Published titles need publishing permission, approval and
+// schedules never survive an edit, and a live title that loses a requirement leaves the catalogue.
 export async function editTitle<T>(
   { db, staffId, permissions }: Staff, titleId: string | null | undefined, action: string,
   edit: (tx: Tx) => Promise<T>,
 ): Promise<T | Response> {
   if (!titleId) return apiError({ code: "INVALID_REQUEST" });
+  const { auditTitle, lockTitle, missingRequirements, recordTitle } = await rules();
   return db.$transaction(async (tx) => {
     const title = await lockTitle(tx, titleId);
     if (!title) return apiError({ code: "INVALID_REQUEST" });
     const live = title.state === "PUBLISHED";
     if (live && !permissions.has("publish.write")) {
-      await audit(tx, staffId, titleId, action, "Published title needs publishing permission",
+      await auditTitle(tx, staffId, titleId, action, "Published title needs publishing permission",
         { revision: title.revision }, "DENIED");
       return apiError({ code: "FORBIDDEN" });
     }
     const result = await edit(tx);
     // A new episode awaiting video must not take the released ones down.
     const lost = live && (await missingRequirements(tx, titleId)).some((item) => item !== "MEDIA");
-    await record(tx, staffId, titleId, {
+    await recordTitle(tx, staffId, titleId, {
       action,
       reason: lost ? "Edit removed a publication requirement" : "Edited title",
-      state: lost || title.state === "READY" ? "DRAFT" : title.state,
+      state: lost || title.state === "READY" || title.state === "SCHEDULED" ? "DRAFT" : title.state,
       revision: title.revision + 1,
     });
     return result;

@@ -125,6 +125,21 @@ test("title publication", async (t) => {
     assert.equal(await onSale(series), true);
   });
 
+  const { runTitlePublication, runTitleReconciliation } = await import("../worker/dist/title.js");
+  const drain = async () => {
+    while ((await runTitlePublication()) !== "idle");
+  };
+  // Moves a scheduled release into the past, which stands in for waiting.
+  const makeDue = async (id) => {
+    const past = new Date(Date.now() - 1000);
+    const { revision } = await fixtureDb.title.update({ where: { id }, data: { publishAt: past } });
+    await fixtureDb.job.update({
+      where: { topic_key: { topic: "title.publish", key: `${id}:${revision}` } },
+      data: { availableAt: past },
+    });
+  };
+  const later = (ms = hour) => new Date(Date.now() + ms).toISOString();
+
   const contentStaff = await staffSession("content");
   const content = client(base, contentStaff.cookie);
   const publisherStaff = await staffSession("publisher");
@@ -194,7 +209,7 @@ test("title publication", async (t) => {
     assert.deepEqual(race.map((r) => r.status).sort(), [200, 409]);
     await rejects(race.find((r) => !r.ok), 409, { code: "STALE_REVISION" });
     await rejects(await admin.post(`library/${id}/publish`, {}), 400, { code: "INVALID_REQUEST" });
-    await rejects(await admin.post(`library/${id}/withdraw`, { revision }), 400, { code: "INVALID_REQUEST" });
+    await rejects(await admin.post(`library/${id}/archive`, { revision }), 400, { code: "INVALID_REQUEST" });
   });
 
   await t.test("an edit during review makes the reviewer's copy stale and cancels approval", async (t) => {
@@ -264,5 +279,131 @@ test("title publication", async (t) => {
       assert.equal((await response.json()).state, "DRAFT");
       assert.equal(await onSale(id), false);
     }
+  });
+
+  await t.test("a scheduled title goes on sale when the worker finds it due", async (t) => {
+    const id = await draft(t, content);
+    const publishAt = later();
+    await rejects(await content.act(id, "schedule", { publishAt }), 403, { code: "FORBIDDEN" });
+    for (const body of [{}, { publishAt: later(-hour) }, { publishAt: "2030-01-01T10:00" }]) {
+      await rejects(await publisher.act(id, "schedule", body), 400, { code: "INVALID_REQUEST" });
+    }
+    assert.equal((await publisher.act(id, "schedule", { publishAt })).status, 200);
+    const scheduled = await publisher.read(id);
+    assert.deepEqual([scheduled.state, scheduled.publishAt], ["SCHEDULED", publishAt]);
+
+    await drain();
+    assert.equal((await publisher.read(id)).state, "SCHEDULED");
+    assert.equal(await onSale(id), false);
+
+    await makeDue(id);
+    await drain();
+    const live = await publisher.read(id);
+    assert.deepEqual([live.state, live.publishAt, live.revision], ["PUBLISHED", null, scheduled.revision + 1]);
+    assert.equal(await onSale(id), true);
+  });
+
+  await t.test("rights may start at the release time but must cover it", async (t) => {
+    const embargoed = await draft(t, admin, { ...complete, rights: [window(hour)] });
+    assert.equal((await admin.act(embargoed, "schedule", { publishAt: later(2 * hour) })).status, 200);
+    const ending = await draft(t, admin, { ...complete, rights: [window(-hour, hour)] });
+    await rejects(await admin.act(ending, "schedule", { publishAt: later(2 * hour) }), 422, {
+      code: "NOT_READY",
+      missing: ["RIGHTS"],
+    });
+  });
+
+  await t.test("editing, returning or rescheduling supersedes the earlier schedule", async (t) => {
+    for (const cancel of [
+      (id) => content.patch(`library/${id}`, { synopsis: "Changed" }),
+      (id) => publisher.act(id, "return"),
+    ]) {
+      const id = await draft(t, content);
+      assert.equal((await publisher.act(id, "schedule", { publishAt: later() })).status, 200);
+      const { revision } = await publisher.read(id);
+      assert.ok((await cancel(id)).ok);
+      const cancelled = await publisher.read(id);
+      assert.deepEqual([cancelled.state, cancelled.publishAt], ["DRAFT", null]);
+      await fixtureDb.job.update({
+        where: { topic_key: { topic: "title.publish", key: `${id}:${revision}` } },
+        data: { availableAt: new Date(0) },
+      });
+      await drain();
+      assert.equal((await publisher.read(id)).state, "DRAFT");
+    }
+
+    const id = await draft(t, admin);
+    assert.equal((await admin.act(id, "schedule", { publishAt: later() })).status, 200);
+    const first = await admin.read(id);
+    assert.equal((await admin.act(id, "schedule", { publishAt: later(2 * hour) })).status, 200);
+    await fixtureDb.job.update({
+      where: { topic_key: { topic: "title.publish", key: `${id}:${first.revision}` } },
+      data: { availableAt: new Date(0) },
+    });
+    await drain();
+    assert.equal((await admin.read(id)).state, "SCHEDULED");
+  });
+
+  await t.test("the worker rechecks readiness and the scheduler's permission", async (t) => {
+    const expired = await draft(t, admin);
+    assert.equal((await admin.act(expired, "schedule", { publishAt: later() })).status, 200);
+    await fixtureDb.titleRight.deleteMany({ where: { titleId: expired } });
+
+    const revoked = await draft(t, admin);
+    const leaver = await staffSession("publisher");
+    const response = await client(base, leaver.cookie).act(revoked, "schedule", { publishAt: later() });
+    assert.equal(response.status, 200);
+    await fixtureDb.staffIdentity.update({ where: { id: leaver.staffId }, data: { disabledAt: new Date() } });
+
+    for (const id of [expired, revoked]) await makeDue(id);
+    await drain();
+    for (const id of [expired, revoked]) {
+      assert.equal((await admin.read(id)).state, "DRAFT");
+      assert.equal(await onSale(id), false);
+      const audit = await fixtureDb.staffAuditRecord.findFirstOrThrow({
+        where: { resourceId: id, action: "admin.library.publish" },
+      });
+      assert.equal(audit.outcome, "DENIED");
+    }
+  });
+
+  await t.test("publishers withdraw a live title and can publish it again", async (t) => {
+    const id = await draft(t, content);
+    await rejects(await publisher.act(id, "withdraw"), 400, { code: "INVALID_REQUEST" });
+    assert.equal((await publisher.act(id, "publish")).status, 200);
+    await rejects(await content.act(id, "withdraw"), 403, { code: "FORBIDDEN" });
+    assert.equal((await publisher.act(id, "withdraw", { note: "Licence revoked" })).status, 200);
+    assert.equal((await publisher.read(id)).state, "WITHDRAWN");
+    assert.equal(await onSale(id), false);
+    assert.equal((await publisher.act(id, "publish")).status, 200);
+    assert.equal(await onSale(id), true);
+  });
+
+  await t.test("reconciliation withdraws expired titles and releases stuck schedules", async (t) => {
+    const expired = await draft(t, admin);
+    const renewing = await draft(t, admin, { ...complete, rights: [window(-hour), window(hour)] });
+    for (const id of [expired, renewing]) assert.equal((await admin.act(id, "publish")).status, 200);
+    await fixtureDb.titleRight.updateMany({ where: { titleId: expired }, data: { endsAt: new Date(Date.now() - 1) } });
+    await fixtureDb.titleRight.updateMany({
+      where: { titleId: renewing, startsAt: { lt: new Date() } },
+      data: { endsAt: new Date(Date.now() - 1) },
+    });
+
+    const stuck = await draft(t, admin);
+    const waiting = await draft(t, admin);
+    for (const id of [stuck, waiting]) {
+      assert.equal((await admin.act(id, "schedule", { publishAt: later() })).status, 200);
+      await makeDue(id);
+    }
+    await fixtureDb.job.updateMany({ where: { key: { startsWith: stuck } }, data: { attempts: 5 } });
+
+    await runTitleReconciliation();
+    await runTitleReconciliation();
+    const states = [];
+    for (const id of [expired, renewing, stuck, waiting]) states.push((await admin.read(id)).state);
+    assert.deepEqual(states, ["WITHDRAWN", "PUBLISHED", "DRAFT", "SCHEDULED"]);
+    const { history } = await admin.read(expired);
+    assert.deepEqual([history[0].action, history[0].editor], ["expire", "System"]);
+    assert.equal(history.filter(({ action }) => action === "expire").length, 1);
   });
 });
