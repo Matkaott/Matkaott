@@ -2,15 +2,8 @@
 import { useCallback, useEffect, useState } from "react";
 import Discovery from "../Discovery";
 import { admin, localTime, utc } from "./client";
-import { layouts, sources, type Section } from "./home-model";
+import { layouts, sources, type Section, type HomeDraft as Draft, type PublishHomeResponse } from "@matka/contracts/v1";
 
-type Draft = {
-  revision: number;
-  sections: Section[];
-  scheduledAt: string | null;
-  publishedRevision?: number;
-  publishedAt?: string | null;
-};
 export default function Homepage({
   development,
   canPublish,
@@ -134,10 +127,10 @@ export default function Homepage({
               onClick={async () => {
                 wait(true);
                 try {
-                  const next = await admin<Draft>("home/publish", { revision });
+                  const next = await admin<PublishHomeResponse>("home/publish", { revision });
                   set(next);
                   setDirty(false);
-                  say(`Published revision ${next.publishedRevision ?? revision}.`);
+                  say(`Published revision ${next.publishedRevision}.`);
                 } catch (e) {
                   say((e as Error).message);
                 } finally {

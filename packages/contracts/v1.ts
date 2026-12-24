@@ -74,9 +74,54 @@ export const plansResponse = z.strictObject({
 
 export type PlansResponse = z.infer<typeof plansResponse>;
 
+export const layouts = [
+  "Hero carousel",
+  "Portrait",
+  "Landscape",
+  "Top 10",
+  "Featured",
+  "Categories",
+  "Cast",
+  "Banner",
+] as const;
+export const sources = [
+  "Manual",
+  "New releases",
+  "Trending now",
+  "Top 10",
+  "Continue watching",
+  "Recently added episodes",
+  "By genre",
+  "By cast",
+  "Coming soon",
+  "Because you watched",
+  "My list",
+] as const;
+const date = z.iso.datetime().nullable();
+const section = z
+  .strictObject({
+    name: z.string().trim().min(1).max(80),
+    layout: z.enum(layouts),
+    source: z.enum(sources),
+    limit: z.int().min(1).max(100),
+    visible: z.boolean(),
+    filter: z.string().trim().max(2000),
+    startsAt: date.optional(),
+    endsAt: date.optional(),
+  })
+  .refine((s) => !s.startsAt || !s.endsAt || Date.parse(s.startsAt) < Date.parse(s.endsAt));
+export type Section = z.infer<typeof section>;
+export const publishHomeRequest = z.strictObject({ revision: z.int().positive() });
+export const homeResponse = publishHomeRequest.extend({ sections: z.array(section).min(1).max(50) });
+export const homeDraft = homeResponse.extend({ scheduledAt: date });
+export const publishHomeResponse = homeDraft.extend({ publishedRevision: z.int().positive() });
+export type HomeResponse = z.infer<typeof homeResponse>;
+export type HomeDraft = z.infer<typeof homeDraft>;
+export type PublishHomeResponse = z.infer<typeof publishHomeResponse>;
+
 export const errorResponse = z.strictObject({
   error: z.union([
-    z.strictObject({ code: z.enum(["INVALID_REQUEST", "FORBIDDEN", "INTERNAL_ERROR", "LEASE_EXPIRED"]) }),
+    z.strictObject({ code: z.enum(["INVALID_REQUEST", "FORBIDDEN", "INTERNAL_ERROR", "LEASE_EXPIRED", "STALE_REVISION"]) }),
     z.strictObject({
       code: z.enum(["RATE_LIMITED", "UNAVAILABLE"]),
       retryAfterSeconds: z.int().positive(),

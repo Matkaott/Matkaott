@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./viewer.css";
 import Discovery from "./Discovery";
-import type { Section } from "./admin/home-model";
+import { homeResponse, type HomeResponse } from "@matka/contracts/v1";
 
 type Stage = "login" | "otp" | "replace" | "plans" | "checkout" | "pending" | "failed" | "receipt" | "home";
 type Device = { id: string; label: string; signedInAt: string; lastSeenAt?: string; current?: boolean };
@@ -39,7 +39,6 @@ type Order = {
   nextChargeAt?: string | null;
 };
 type ErrorPayload = { error?: { code?: string; retryAfterSeconds?: number } };
-type Home = { revision: number; sections: Section[] };
 
 const money = (minor: number, code = "INR") =>
   new Intl.NumberFormat("en-IN", {
@@ -163,7 +162,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
   const [order, setOrder] = useState<Order | null>(null);
   const [orderId, setOrderId] = useState("");
   const [devices, setDevices] = useState<Device[]>([]);
-  const [home, setHome] = useState<Home | null>(null);
+  const [home, setHome] = useState<HomeResponse | null>(null);
   const [removeId, setRemoveId] = useState("");
   const [notice, setNotice] = useState("");
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -227,8 +226,9 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
   }, []);
 
   const loadHome = useCallback(async () => {
-    const result = await requestJson<Home | ErrorPayload>("/api/v1/home");
-    if (result.ok) setHome(result.data as Home);
+    const result = await requestJson<unknown>("/api/v1/home");
+    const parsed = homeResponse.safeParse(result.data);
+    if (result.ok && parsed.success) setHome(parsed.data);
   }, []);
 
   useEffect(() => {

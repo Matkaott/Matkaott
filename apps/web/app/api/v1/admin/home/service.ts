@@ -1,4 +1,5 @@
 import "server-only";
+import { publishHomeResponse, type HomeDraft } from "@matka/contracts/v1";
 import type { Prisma } from "@matka/database";
 
 type Db = Prisma.TransactionClient;
@@ -33,14 +34,14 @@ async function audit(
 export async function saveHome(
   db: Database,
   staffId: string,
-  input: { revision: number; sections: Prisma.InputJsonValue; scheduledAt: Date | string | null },
+  input: HomeDraft,
 ) {
   return db.$transaction(async (tx) => {
     await lockHomepage(tx);
     const current = await latest(tx);
     if (current.revision !== input.revision) {
       await audit(tx, staffId, "home.save", String(input.revision), "Stale homepage revision", "DENIED");
-      return { stale: true as const, currentRevision: current.revision };
+      return { stale: true as const };
     }
     const saved = await tx.homeVersion.create({
       data: {
@@ -61,7 +62,7 @@ export async function publishHome(db: Database, staffId: string, revision: numbe
     const current = await latest(tx);
     if (current.revision !== revision) {
       await audit(tx, staffId, "home.publish", String(revision), "Stale homepage revision", "DENIED");
-      return { stale: true as const, currentRevision: current.revision };
+      return { stale: true as const };
     }
 
     const publishedAt = new Date();
@@ -84,6 +85,12 @@ export async function publishHome(db: Database, staffId: string, revision: numbe
       },
     });
     await audit(tx, staffId, "home.publish", String(published.revision), "Published homepage revision");
-    return { stale: false as const, published, draft };
+    const body = publishHomeResponse.parse({
+      revision: draft.revision,
+      sections: draft.sections,
+      scheduledAt: draft.scheduledAt?.toISOString() ?? null,
+      publishedRevision: published.revision,
+    });
+    return { stale: false as const, body };
   });
 }

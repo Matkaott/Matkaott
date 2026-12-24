@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Section } from "./admin/home-model";
+import type { Section } from "@matka/contracts/v1";
 import {
   catalogue,
   findTitles,

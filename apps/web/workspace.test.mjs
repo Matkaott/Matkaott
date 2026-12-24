@@ -56,6 +56,8 @@ test("staff workspace protects home revisions, permissions and subscriber operat
   assert.equal((await publish(revision)).status, 409);
   const race = await Promise.all([publish(draft.revision), publish(draft.revision)]);
   assert.deepEqual(race.map(r => r.status).sort(), [200, 409]);
+  for (const response of race) assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await race.find(r => !r.ok).json(), { error: { code: "STALE_REVISION" } });
   const next = await race.find(r => r.ok).json();
   assert.equal(next.publishedRevision, draft.revision);
   assert.equal((await call("home", { ...edit, revision: draft.revision })).status, 409);

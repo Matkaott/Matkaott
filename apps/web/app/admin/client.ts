@@ -13,7 +13,6 @@ export async function admin<T>(path: string, body?: object): Promise<T> {
   if (!r.ok)
     throw new Error(
       data.message ??
-        data.error?.message ??
         (r.status === 503 ? "Service unavailable. Please retry." : undefined) ??
         (r.status === 409
           ? "Another editor saved first. Reload to review the latest version."

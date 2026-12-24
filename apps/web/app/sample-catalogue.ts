@@ -1,4 +1,4 @@
-import type { Section } from "./admin/home-model";
+import type { Section } from "@matka/contracts/v1";
 
 export const formats = ["All", "Series", "Film", "Short film"] as const;
 export type Format = (typeof formats)[number];
