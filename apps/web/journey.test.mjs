@@ -3,7 +3,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { fixtureDb } from "../../packages/database/fixtures.mjs";
-import { webServer } from "./test-server.mjs";
+import { staffSession, webServer } from "./test-server.mjs";
 
 test("subscriber journey survives refresh, failure and retry, then clears expired access", {
   timeout: 150000,
@@ -63,6 +63,24 @@ test("subscriber journey survives refresh, failure and retry, then clears expire
   assert.ok(!(await page.locator("body").innerText()).includes(digits));
   await input.fill(process.env.MATKA_MOCK_OTP);
   await button("Continue").click();
+
+  async function unlockOtpCooldown(phone) {
+    await fixtureDb.loginChallenge.updateMany({
+      where: { phone: `+91${phone}` },
+      // Keep createdAt < retryAt valid while removing this disposable phone's
+      // challenges from the rolling 15-minute window.
+      data: { createdAt: new Date(Date.now() - 16 * 60_000) },
+    });
+  }
+  async function signIn(page, phone) {
+    const button = (label) => page.getByRole("button", { name: label });
+    await page.goto(base);
+    await page.getByLabel("Mobile number").fill(phone);
+    await button("Watch now").click();
+    await page.getByLabel("One-time code").waitFor();
+    await page.getByLabel("One-time code").fill(process.env.MATKA_MOCK_OTP);
+    await button("Continue").click();
+  }
 
   async function checkout(mode = "Prepaid") {
     const card = button(new RegExp(`${name}.*${mode}`, "i"));
@@ -163,17 +181,41 @@ test("subscriber journey survives refresh, failure and retry, then clears expire
     await playing();
     const heartbeat = await page.waitForResponse(r => r.url().endsWith("/playback/heartbeat"), { timeout: 15000 });
     assert.equal(heartbeat.status(), 200);
-    const other = await context.newPage();
+    await context.setOffline(true);
+    await dialog.getByText(/Offline/).waitFor();
+    const renewal = page.waitForResponse(r => r.url().endsWith("/playback/heartbeat"));
+    await context.setOffline(false);
+    assert.equal((await renewal).status(), 200);
+    await playing();
+    const device = await browser.newContext();
+    const other = await device.newPage();
     other.setDefaultTimeout(12000);
-    await other.goto(base);
+    await unlockOtpCooldown(digits);
+    await signIn(other, digits);
     await other.getByRole("button", { name: /First light/ }).click();
     await other.getByText(/Already playing on/).waitFor();
     await other.getByRole("button", { name: "Cancel" }).click();
     assert.equal(await video.evaluate(v => v.paused), false);
     await other.getByRole("button", { name: /First light/ }).click();
+    const stale = await context.newPage();
+    await stale.goto(base);
+    await stale.getByRole("button", { name: /First light/ }).click();
+    await stale.getByText(/Already playing on/).waitFor();
+    await context.setOffline(true);
+    await dialog.getByText(/Offline/).waitFor();
+    assert.equal(await video.count(), 0);
     await other.getByRole("button", { name: "Watch here" }).click();
     await other.getByRole("button", { name: "Pause", exact: true }).waitFor();
+    const reconnect = page.waitForResponse(r => r.url().endsWith("/playback/heartbeat"));
+    await context.setOffline(false);
+    assert.equal((await reconnect).status(), 409);
     await dialog.getByText(/Playback stopped/).waitFor();
+    const confirmation = stale.waitForResponse(r => r.url().endsWith("/playback/transfer"));
+    await stale.getByRole("button", { name: "Watch here" }).click();
+    assert.equal((await confirmation).status(), 409);
+    await stale.getByText(/Playback moved/).waitFor();
+    await stale.getByRole("button", { name: "Cancel" }).click();
+    await stale.close();
     assert.equal(await video.count(), 0);
     await control("Close player").click();
     const stoppedOther = other.waitForResponse(r => r.url().endsWith("/playback/stop"));
@@ -181,7 +223,7 @@ test("subscriber journey survives refresh, failure and retry, then clears expire
     await other.getByText("Episode complete.").waitFor();
     assert.equal((await stoppedOther).status(), 200);
     await other.getByRole("button", { name: "Close player" }).click();
-    await other.close();
+    await device.close();
   });
   await page.reload();
   await button("Account").click();
@@ -217,39 +259,21 @@ test("subscriber journey survives refresh, failure and retry, then clears expire
       await Promise.all(contexts.map((context) => context.close()));
     });
 
-    async function unlockOtpCooldown() {
-      await fixtureDb.loginChallenge.updateMany({
-        where: { phone: `+91${phone}` },
-        // Keep createdAt < retryAt valid while removing this disposable phone's
-        // challenges from the rolling 15-minute window.
-        data: { createdAt: new Date(Date.now() - 16 * 60_000) },
-      });
-    }
-    async function signIn(page) {
-      const button = (label) => page.getByRole("button", { name: label });
-      await page.goto(base);
-      await page.getByLabel("Mobile number").fill(phone);
-      await button("Watch now").click();
-      await page.getByLabel("One-time code").waitFor();
-      await page.getByLabel("One-time code").fill(process.env.MATKA_MOCK_OTP);
-      await button("Continue").click();
-    }
-
-    await signIn(pages[0]);
+    await signIn(pages[0], phone);
     await pages[0].getByText("Pick a plan. Press play.").waitFor();
     const demo = await fixtureDb.playableAsset.findFirstOrThrow({ where: { providerLibraryId: "matka-demo" } });
     const denied = await pages[0].request.post(`${base}/api/v1/playback/sessions`, { data: { assetId: demo.id } });
     assert.equal(denied.status(), 403);
     assert.equal((await denied.json()).token, undefined);
-    await unlockOtpCooldown();
-    await signIn(pages[1]);
+    await unlockOtpCooldown(phone);
+    await signIn(pages[1], phone);
     await pages[1].getByText("Pick a plan. Press play.").waitFor();
 
     const account = await fixtureDb.account.findUniqueOrThrow({ where: { phone: `+91${phone}` } });
     assert.equal(await fixtureDb.deviceSession.count({ where: { accountId: account.id, revokedAt: null } }), 2);
 
-    await unlockOtpCooldown();
-    await signIn(pages[2]);
+    await unlockOtpCooldown(phone);
+    await signIn(pages[2], phone);
     const thirdButton = (label) => pages[2].getByRole("button", { name: label });
     await pages[2].getByText("Make room for").waitFor();
     assert.equal(await pages[2].getByRole("radio").count(), 2);
@@ -288,5 +312,62 @@ test("subscriber journey survives refresh, failure and retry, then clears expire
 
     await rejectStaleOffer("Prepaid", prepaid.id, { amountMinor: 6499 });
     await rejectStaleOffer("Auto-renew", recurring.id, { retiredAt: new Date() });
+  });
+  await t.test("staff can resume a simulated upload and preview only after encoding", async (t) => {
+    const { cookie } = await staffSession("super_admin");
+    const context = await browser.newContext();
+    t.after(() => context.close());
+    const [name, value] = cookie.split("=");
+    await context.addCookies([{ name, value, domain: new URL(base).hostname, path: "/", secure: true, httpOnly: true }]);
+    const title = await fixtureDb.title.create({
+      data: {
+        name: `Upload ${randomUUID()}`,
+        format: "MOVIE",
+        assets: { create: { providerLibraryId: "development", providerVideoId: randomUUID() } },
+      },
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    const button = name => page.getByRole("button", { name, exact: true });
+    await page.goto(`${base}/admin/workspace#catalogue.read`);
+    await page.getByText(title.name, { exact: true }).click();
+    const choose = () => page.getByLabel("Local video").setInputFiles("media/1-180.webm");
+    await choose();
+    await button("Start upload").click();
+    const progress = page.getByRole("progressbar", { name: "Upload progress" });
+    await page.waitForFunction(() => document.querySelector("progress")?.value > 0);
+    await button("Simulate failure").click();
+    await page.getByText(/Upload failed/).waitFor();
+    const checkpoint = Number(await progress.getAttribute("value"));
+    assert.ok(checkpoint > 0 && checkpoint < 100);
+    const preview = button("Preview rendition");
+    assert.ok(await preview.isDisabled());
+    await page.reload();
+    await page.getByText(title.name, { exact: true }).click();
+    await choose();
+    await button("Resume upload").waitFor();
+    assert.equal(Number(await progress.getAttribute("value")), checkpoint);
+    await button("Resume upload").click();
+    await button("Simulate failure").click();
+    await button("Retry upload").click();
+    await page.getByText("Encoding").waitFor();
+    assert.ok(await preview.isDisabled());
+    assert.equal(await page.locator("video").count(), 0);
+    await preview.click();
+    await page.waitForFunction(() => document.querySelector("video")?.videoHeight === 180);
+    await button("Close preview").click();
+    await t.test("publish requires a saved revision", async () => {
+      await button("Homepage").click();
+      const publish = button("Publish saved revision");
+      const heading = page.getByLabel("Heading", { exact: true }).first();
+      const original = await heading.inputValue();
+      await heading.fill("Unpublished heading");
+      assert.ok(await publish.isDisabled());
+      await heading.fill(original);
+      await button("Save revision").click();
+      await page.getByText(/Draft saved/).waitFor();
+      await publish.click();
+      await page.getByText(/Published revision/).waitFor();
+    });
   });
 });

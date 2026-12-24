@@ -2,6 +2,7 @@ import { z } from "zod";
 import { authorize } from "../staff";
 import { apiError } from "../../errors";
 import { layouts, sources } from "../../../../admin/home-model";
+import { saveHome } from "./service";
 
 const date = z.iso.datetime().nullable();
 const section = z
@@ -36,29 +37,11 @@ export async function POST(request: Request) {
   const input = draft.safeParse(await request.json().catch(() => null));
   if (!input.success) return apiError({ code: "INVALID_REQUEST" });
   const { revision, sections, scheduledAt } = input.data;
-  return auth.db.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(24010000)`;
-    const current = await tx.homeVersion.findFirstOrThrow({ orderBy: { revision: "desc" } });
-    if (current.revision !== revision)
-      return Response.json({ error: { code: "STALE_REVISION" } }, { status: 409 });
-    const saved = await tx.homeVersion.create({
-      data: {
-        revision: revision + 1,
-        sections,
-        scheduledAt,
-        authorId: auth.staffId,
-      },
-    });
-    await tx.staffAuditRecord.create({
-      data: {
-        actorStaffId: auth.staffId,
-        action: "home.save",
-        resourceType: "homepage",
-        resourceId: String(saved.revision),
-        reason: "Saved draft",
-        outcome: "SUCCESS",
-      },
-    });
-    return Response.json(saved, { status: 201 });
-  });
+  const result = await saveHome(auth.db, auth.staffId, { revision, sections, scheduledAt });
+  if (result.stale)
+    return Response.json(
+      { error: { code: "STALE_REVISION", message: "Homepage changed. Reload before saving." } },
+      { status: 409 },
+    );
+  return Response.json(result.saved, { status: 201 });
 }

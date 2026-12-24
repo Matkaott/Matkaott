@@ -90,8 +90,16 @@ test("protected playback checks eligibility and serializes competing devices", a
   assert.equal((await post(owner, "stop", lease)).status, 409);
   const transfer = { ...start, generation, confirmed: true };
   assert.equal((await post(other, "transfer", { ...transfer, confirmed: false })).status, 400);
-  const moved = await post(other, "transfer", transfer);
-  assert.equal(moved.status, 201);
+  const confirmations = await Promise.all([
+    post(other, "transfer", transfer),
+    post(other, "transfer", transfer),
+  ]);
+  assert.deepEqual(confirmations.map(r => r.status).sort(), [201, 409]);
+  const moved = confirmations.find(r => r.status === 201);
+  const stale = confirmations.find(r => r.status === 409);
+  assert.deepEqual(stale, { status: 409, generation: moved.generation, deviceLabel: "Chrome" });
+  assert.notEqual(moved.generation, generation);
+  assert.equal((await post(owner, "heartbeat", { generation, token: renewed.token })).status, 409);
   assert.equal(moved.resumeSeconds, 15);
   assert.equal((await progress(owner, 30, { generation, token: renewed.token })).status, 409);
   assert.equal((await post(owner, "transfer", transfer)).status, 409);
@@ -110,7 +118,15 @@ test("protected playback checks eligibility and serializes competing devices", a
   assert.equal(next.resumeSeconds, 15);
   assert.equal(next.status, 201);
   assert.equal((await post(b, "stop", { generation: next.generation, token: next.token })).status, 200);
-  assert.equal((await post(a)).status, 201);
+  const initial = await post(a);
+  assert.equal(initial.status, 201);
+  const race = await Promise.all(devices.map(device =>
+    post(device, "transfer", { ...transfer, generation: initial.generation })));
+  assert.deepEqual(race.map(r => r.status).sort(), [201, 409]);
+  const winner = race.findIndex(r => r.status === 201);
+  const winningLease = { generation: race[winner].generation, token: race[winner].token };
+  assert.equal(race[1 - winner].generation, winningLease.generation);
+  assert.equal((await post(devices[winner], "heartbeat", winningLease)).status, 200);
   await db.deviceSession.updateMany({ where: { accountId }, data: { revokedAt: new Date() } });
   assert.equal((await post(a)).status, 403);
 });

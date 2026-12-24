@@ -262,13 +262,15 @@ leave job records in that database. CI discards the container after testing.
 
 Open `/admin` with a provisioned staff identity and MFA. Publishers can inspect the library. Editing requires `catalogue.write`; include `catalogue.read` for the library tab. Support starts with masked lookup and session revocation. Only Super Admin has subscriber editing, suspension, complimentary grants and extensions by default. Assign these permissions individually through Staff access as needed. Role changes invalidate affected sessions.
 
-Open `/` and sign in with the configured local OTP to review pricing. After placing an order, use the simulated notification described above from a separate test sender. The pending page polls for server confirmation. Send success false to test retry, or true to see the receipt. Prototype artwork is served only with `MATKA_ENV=development`. Homepage revisions are drafts, including scheduled revisions. Artwork crops stay in the database pending CDN configuration.
+Open `/` and sign in with the configured local OTP to review pricing. After placing an order, use the simulated notification described above from a separate test sender. The pending page polls for server confirmation. Send success false to test retry, or true to see the receipt. Prototype artwork is served only with `MATKA_ENV=development`. Saving a homepage revision leaves the live version unchanged. Artwork crops stay in the database pending CDN configuration.
 
 ### Discovery preview
 
 In development, open Home after simulated payment. The sample catalogue uses the twelve prototype posters. Search by title, genre or cast, filter by format and open a card to inspect its details. My List is local to the preview and resets on reload. The twelve preview posters remain separate from the seeded subscriber screening.
 
-In the staff Homepage editor, choose Preview draft to test unsaved rows at a local time, phone width or with a returning sample viewer. Manual filters accept comma-separated sample IDs 1–12 in poster order. Rankings and viewer activity are examples. No draft is published to viewers.
+In the staff Homepage editor, choose Preview draft to test unsaved rows at a local time, phone width or with a returning sample viewer. Manual filters accept comma-separated sample IDs 1–12 in poster order. Rankings and viewer activity are examples. With `homepage.publish`, choose **Publish saved revision** after saving. Refresh the development subscriber homepage to see the published rows. A concurrent save or publication invalidates the old revision. Scheduled times are stored only. Scheduling and rollback remain follow-up work.
+
+In the development Library, editors with `media.upload` can select a local video on a pending title, episode or trailer asset. Start the simulated upload, pause or simulate failure, then resume or retry. After reloading the same tab, reselect the same file to restore its checkpoint. Preview plays the local file after simulated encoding. No media is uploaded, and the simulation never marks a catalogue asset ready.
 
 ### Subscriber browser regression
 
@@ -282,7 +284,7 @@ pnpm --filter @matka/web test:browser
 ```
 
 The Chromium test creates disposable subscriber and offer data and sends simulated
-payment notifications locally. Dates before payment are estimates in India time.
+payment notifications locally. It checks independent device sign-ins, offline renewal, takeover and stale confirmation. A staff test uses the bundled WebM to exercise retry and preview. Dates before payment are estimates in India time.
 For manual OTP failure testing in development, set MATKA_MOCK_SMS=reject.
 A rejected code cannot be used. Unset the flag and wait for the 30-second
 cooldown before retrying the same number.

@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
+import LibraryUpload from "./LibraryUpload";
 import styles from "./Library.module.css";
 
 type Title = {
@@ -129,7 +130,7 @@ function CaptionsEditor({ asset, onMessage }: { asset: LibraryAsset; onMessage: 
 const formatLabel = (format: Title["format"]) =>
   ({ SERIES: "Series", MOVIE: "Movie", SHORT_FILM: "Short film" })[format];
 
-export default function Library({ editable }: { editable: boolean }) {
+export default function Library({ editable, simulateUploads }: { editable: boolean; simulateUploads: boolean }) {
   const [titles, setTitles] = useState<Title[]>([]);
   const [selected, setSelected] = useState<Title | null>(null);
   const [name, setName] = useState("");
@@ -311,6 +312,15 @@ export default function Library({ editable }: { editable: boolean }) {
       </form>
     );
   }
+  function assetEditor(asset: LibraryAsset) {
+    return (
+      <div key={asset.id}>
+        <CaptionsEditor asset={asset} onMessage={setMessage} />
+        {simulateUploads && asset.state !== "READY" && <LibraryUpload assetId={asset.id} />}
+      </div>
+    );
+  }
+
   const titleAssets =
     selected?.assets?.filter((a) => !selected.trailers?.some((t) => t.asset.id === a.id)) ?? [];
 
@@ -575,9 +585,7 @@ export default function Library({ editable }: { editable: boolean }) {
                                 </button>
                               )}
                               {videoLink(selected, episode.id)}
-                              {episode.assets?.map((asset) => (
-                                <CaptionsEditor key={asset.id} asset={asset} onMessage={setMessage} />
-                              ))}
+                              {episode.assets?.map(assetEditor)}
                             </li>
                           ))}
                         </ul>
@@ -612,9 +620,7 @@ export default function Library({ editable }: { editable: boolean }) {
                 {titleAssets.length ? (
                   <div className={styles.detailBlock}>
                     <h2>Title video captions</h2>
-                    {titleAssets.map((asset) => (
-                      <CaptionsEditor key={asset.id} asset={asset} onMessage={setMessage} />
-                    ))}
+                    {titleAssets.map(assetEditor)}
                   </div>
                 ) : null}
                 <div className={styles.detailBlock}>
@@ -653,7 +659,7 @@ export default function Library({ editable }: { editable: boolean }) {
                         {!ready && !trailer.approvedForPreview && (
                           <small>Requires a processed asset and a READY or PUBLISHED title.</small>
                         )}
-                        <CaptionsEditor asset={trailer.asset} onMessage={setMessage} />
+                        {assetEditor(trailer.asset)}
                       </div>
                     );
                   })}

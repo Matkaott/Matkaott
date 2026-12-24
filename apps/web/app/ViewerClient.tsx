@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./viewer.css";
 import Discovery from "./Discovery";
+import type { Section } from "./admin/home-model";
 
 type Stage = "login" | "otp" | "replace" | "plans" | "checkout" | "pending" | "failed" | "receipt" | "home";
 type Device = { id: string; label: string; signedInAt: string; lastSeenAt?: string; current?: boolean };
@@ -38,6 +39,7 @@ type Order = {
   nextChargeAt?: string | null;
 };
 type ErrorPayload = { error?: { code?: string; retryAfterSeconds?: number } };
+type Home = { revision: number; sections: Section[] };
 
 const money = (minor: number, code = "INR") =>
   new Intl.NumberFormat("en-IN", {
@@ -161,6 +163,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
   const [order, setOrder] = useState<Order | null>(null);
   const [orderId, setOrderId] = useState("");
   const [devices, setDevices] = useState<Device[]>([]);
+  const [home, setHome] = useState<Home | null>(null);
   const [removeId, setRemoveId] = useState("");
   const [notice, setNotice] = useState("");
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -223,6 +226,11 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
     return items;
   }, []);
 
+  const loadHome = useCallback(async () => {
+    const result = await requestJson<Home | ErrorPayload>("/api/v1/home");
+    if (result.ok) setHome(result.data as Home);
+  }, []);
+
   useEffect(() => {
     void loadSession();
   }, [loadSession]);
@@ -233,6 +241,9 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, [stage, loadPlans]);
+  useEffect(() => {
+    if (isDevelopment && stage === "home") void loadHome();
+  }, [isDevelopment, stage, loadHome]);
   useEffect(() => {
     if (retryIn <= 0) return;
     const timer = window.setInterval(() => setRetryIn((value) => Math.max(0, value - 1)), 1000);
@@ -1066,7 +1077,11 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
   );
   return (
     <main className={viewerClass}>
-      {isDevelopment ? <Discovery account={account} brand={<Logo />} /> : account}
+      {isDevelopment ? (
+        <Discovery sections={home?.sections} account={account} brand={<Logo />} />
+      ) : (
+        account
+      )}
     </main>
   );
 }

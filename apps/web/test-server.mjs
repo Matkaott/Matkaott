@@ -4,6 +4,10 @@ import next from "next";
 import { fixtureDb } from "../../packages/database/fixtures.mjs";
 
 export async function staffServer(t, roleKey = "super_admin") {
+  return { base: await webServer(t), ...await staffSession(roleKey) };
+}
+
+export async function staffSession(roleKey) {
   const token = randomBytes(32).toString("base64url");
   const staff = await fixtureDb.staffIdentity.create({
     data: {
@@ -22,7 +26,7 @@ export async function staffServer(t, roleKey = "super_admin") {
       expiresAt: new Date(Date.now() + 3600000),
     },
   });
-  return { base: await webServer(t), cookie: `__Host-matka-staff=${token}`, staffId: staff.id };
+  return { cookie: `__Host-matka-staff=${token}`, staffId: staff.id };
 }
 
 export async function webServer(t) {

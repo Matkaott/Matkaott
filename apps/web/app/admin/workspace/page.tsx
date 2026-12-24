@@ -218,11 +218,17 @@ export default function Workspace() {
                 <>
                   {!["Library", "Plans"].includes(active[0]) && <h1>{active[0]}</h1>}
                   {active[0] === "Homepage" ? (
-                    <Homepage development={staff.development} />
+                    <Homepage
+                      development={staff.development}
+                      canPublish={staff.permissions.includes("homepage.publish")}
+                    />
                   ) : active[0] === "Plans" ? (
                     <Plans />
                   ) : active[0] === "Library" ? (
-                    <Library editable={staff.permissions.includes("catalogue.write")} />
+                    <Library
+                      editable={staff.permissions.includes("catalogue.write")}
+                      simulateUploads={staff.development && staff.permissions.includes("media.upload")}
+                    />
                   ) : active[0] === "Subscribers" ? (
                     <Subscribers permissions={staff.permissions} />
                   ) : (

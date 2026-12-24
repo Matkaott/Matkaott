@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import s from "./DemoPlayer.module.css";
 
 type Episode = { assetId: string; number: number; name: string; seconds: number };
@@ -45,6 +45,9 @@ export default function DemoPlayer() {
   const pending = useRef(Promise.resolve());
   const position = useRef(0);
   const expiry = useRef(0);
+  const interrupted = useRef(false);
+  const resumePlaying = useRef(true);
+  const selectedQuality = useRef(quality);
   const timer = useRef(0);
 
   useEffect(() => {
@@ -68,6 +71,8 @@ export default function DemoPlayer() {
     window.clearInterval(timer.current);
     video.current?.pause();
     lease.current = null;
+    interrupted.current = false;
+    resumePlaying.current = true;
     setSource("");
     setPlaying(false);
     setMark("");
@@ -93,7 +98,7 @@ export default function DemoPlayer() {
 
   async function save() {
     const current = lease.current;
-    if (!current) return;
+    if (!current || !navigator.onLine) return;
     const seconds = position.current;
     const result = await post("progress", { ...credentials(current), seconds });
     if (result.ok)
@@ -112,7 +117,7 @@ export default function DemoPlayer() {
 
   async function heartbeat() {
     const current = lease.current;
-    if (!current) return;
+    if (!current || !navigator.onLine) return;
     const result = await post("heartbeat", credentials(current));
     if (lease.current !== current) return;
     if (result.status === 403 || result.status === 409) return deny();
@@ -120,6 +125,8 @@ export default function DemoPlayer() {
     const renewed = await result.json();
     if (lease.current !== current) return;
     accept({ ...current, ...renewed });
+    if (interrupted.current && navigator.onLine) return media(selectedQuality.current);
+    setMessage((previous) => (previous.startsWith("Connection interrupted") ? "" : previous));
     await save();
   }
 
@@ -144,7 +151,8 @@ export default function DemoPlayer() {
       height = 180;
       blob = await fetchVideo(current, height);
     }
-    if (!blob || lease.current !== current) return;
+    if (!blob || lease.current !== current || !navigator.onLine) return;
+    interrupted.current = false;
     setResolution(height);
     setSource(URL.createObjectURL(blob));
   }
@@ -163,7 +171,8 @@ export default function DemoPlayer() {
       const other = await result.json();
       if (!other.generation) return deny();
       setConflict(other);
-      return setMessage(`Already playing on ${other.deviceLabel}. Watch here instead?`);
+      const notice = observed ? "Playback moved. Now playing" : "Already playing";
+      return setMessage(`${notice} on ${other.deviceLabel}. Watch here instead?`);
     }
     if (!result.ok) return deny();
     const grant: Grant = await result.json();
@@ -191,25 +200,39 @@ export default function DemoPlayer() {
     }
   }
 
+  const online = useEffectEvent(() => {
+    if (interrupted.current) enqueue(heartbeat);
+  });
+  const release = useEffectEvent(() => {
+    video.current?.pause();
+    dialog.current?.close();
+    const current = lease.current;
+    clearLease();
+    if (current) void post("stop", credentials(current)).catch(() => {});
+  });
+
   useEffect(() => {
-    function release() {
+    function offline() {
+      if (!lease.current) return;
+      if (video.current) resumePlaying.current = !video.current.paused;
+      interrupted.current = true;
       video.current?.pause();
-      dialog.current?.close();
+      setPlaying(false);
       setSource("");
-      const current = lease.current;
-      window.clearInterval(timer.current);
-      window.clearTimeout(expiry.current);
-      lease.current = null;
-      if (current) void post("stop", credentials(current)).catch(() => {});
+      setMessage("Offline. Checking access when you reconnect…");
     }
     function resize() {
       setFullscreen(document.fullscreenElement === stage.current);
     }
     document.addEventListener("fullscreenchange", resize);
     window.addEventListener("pagehide", release);
+    window.addEventListener("offline", offline);
+    window.addEventListener("online", online);
     return () => {
       document.removeEventListener("fullscreenchange", resize);
       window.removeEventListener("pagehide", release);
+      window.removeEventListener("offline", offline);
+      window.removeEventListener("online", online);
       release();
     };
   }, []);
@@ -297,6 +320,11 @@ export default function DemoPlayer() {
                     e.currentTarget.playbackRate = speed;
                     e.currentTarget.volume = volume;
                     e.currentTarget.textTracks[0].mode = captions ? "showing" : "disabled";
+                    if (!resumePlaying.current) {
+                      resumePlaying.current = true;
+                      setMessage("");
+                      return;
+                    }
                     void e.currentTarget.play().catch(() => setMessage("Press Play to begin."));
                   }}
                   onPlaying={() => {
@@ -386,6 +414,7 @@ export default function DemoPlayer() {
                     value={quality}
                     onChange={(e) => {
                       const mode = e.target.value;
+                      selectedQuality.current = mode;
                       setQuality(mode);
                       enqueue(() => media(mode));
                     }}
