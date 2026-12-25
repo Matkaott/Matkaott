@@ -42,6 +42,15 @@ test("staff workspace protects home revisions, permissions and subscriber operat
       } },
     },
   });
+  // Empty rows are not sent, so give the New releases row a title to hold.
+  const watchable = await fixtureDb.title.create({
+    data: {
+      name: "Workspace release", format: "MOVIE", state: "PUBLISHED", rating: "U", indiaAvailable: true,
+      rights: { create: { territory: "IN", startsAt: new Date(Date.now() - 3600000) } },
+      assets: { create: { state: "READY" } },
+    },
+  });
+  t.after(() => fixtureDb.title.delete({ where: { id: watchable.id } }));
   const live = async () => {
     const response = await fetch(`${base}/api/v1/home`, { headers: { cookie: `__Host-matka=${token}` } });
     assert.equal(response.status, 200);

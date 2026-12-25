@@ -95,8 +95,12 @@ function Shelf({ section, titles, actions }: { section: Section; titles: Title[]
   // Search finds only watchable titles, so upcoming rows show cards instead of search chips.
   const labels =
     section.source !== "Coming soon" && (layout === "Cast" || layout === "Categories")
-      ? [...new Set(titles.flatMap((t) => (layout === "Cast" ? t.cast : [t.genre])))].slice(0, section.limit)
+      ? [...new Set(titles.flatMap((t) => (layout === "Cast" ? t.cast : [t.genre])))]
+          .filter(Boolean)
+          .slice(0, section.limit)
       : null;
+  // Titles without cast or genre leave these layouts with nothing to show.
+  if (labels && !labels.length) return null;
   return (
     <section className={s.shelf} data-layout={layout}>
       <h2>{name}</h2>

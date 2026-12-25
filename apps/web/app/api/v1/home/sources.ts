@@ -65,9 +65,14 @@ async function comingSoon(db: Db, time: Date) {
 const inWindow = ({ visible, startsAt, endsAt }: Section, time: Date) =>
   visible && !(startsAt && Date.parse(startsAt) > +time) && !(endsAt && Date.parse(endsAt) <= +time);
 
-// Fills the rows whose titles come from the catalogue. Other sources are left to the viewer.
-export async function fillSections(db: Db, sections: Section[], time: Date) {
-  const wants = (source: Section["source"]) => sections.some((s) => s.source === source && inWindow(s, time));
+// Returns the rows to send now, leaving out any with nothing to show.
+export async function resolveSections(db: Db, layout: Section[], available: TitleCard[], time: Date) {
+  // Hidden and out-of-date rows are never sent, so their headings and picks stay private.
+  const sections = layout.filter((section) => inWindow(section, time));
+  const ids = new Set(available.map((title) => title.id));
+  // Development stands in sample titles for sources the catalogue cannot fill yet.
+  const development = process.env.MATKA_ENV === "development";
+  const wants = (source: Section["source"]) => sections.some((s) => s.source === source);
   const needsReleased = (["New releases", "Recently added episodes", "By genre", "By cast"] as const).some(wants);
   const titles = needsReleased ? await released(db, time) : [];
   const soon = wants("Coming soon") ? await comingSoon(db, time) : [];
@@ -90,13 +95,24 @@ export async function fillSections(db: Db, sections: Section[], time: Date) {
     }
   }
 
-  const filled = sections.map((section) => {
+  // A manual row keeps its picks that the viewer may watch. An empty filter means every title.
+  function curated(section: Section) {
+    if (!section.filter.trim()) return available.length || development ? [section] : [];
+    const picks = section.filter
+      .toLowerCase()
+      .split(/[\s,]+/)
+      .filter((id) => ids.has(id) || (development && /^(?:[1-9]|1[0-2])$/.test(id)));
+    return picks.length ? [{ ...section, filter: picks.join(",") }] : [];
+  }
+
+  const rows = sections.flatMap((section) => {
+    if (section.source === "Manual") return curated(section);
     const found = candidates(section);
-    if (!found) return section;
-    // Hidden rows carry nothing, so an unannounced title stays private.
-    const chosen = inWindow(section, time) ? found.slice(0, section.limit) : [];
+    // Rankings and viewer activity have no catalogue source yet.
+    if (!found) return development ? [section] : [];
+    const chosen = found.slice(0, section.limit);
     if (section.source === "Coming soon") for (const { card } of chosen) upcoming.set(card.id, card);
-    return { ...section, items: chosen.map(({ card }) => card.id) };
+    return chosen.length ? [{ ...section, items: chosen.map(({ card }) => card.id) }] : [];
   });
-  return { sections: filled, upcoming: [...upcoming.values()] };
+  return { sections: rows, upcoming: [...upcoming.values()] };
 }

@@ -68,7 +68,7 @@ test("published homepage rows are filled from catalogue sources", async (t) => {
       row("By genre", { filter: word }),
       row("Manual"),
     ]);
-    assert.deepEqual(result.rows, [[`First ${word}`], [`First ${word}`], [], undefined]);
+    assert.deepEqual(result.rows, [[`First ${word}`], [`First ${word}`], undefined]);
   });
 
   await t.test("new releases order by first publication, not by creation or later edits", async () => {
@@ -129,8 +129,38 @@ test("published homepage rows are filled from catalogue sources", async (t) => {
       row("Coming soon", { startsAt: at(hour).toISOString() }),
       row("Coming soon", { endsAt: at(-hour).toISOString() }),
     ]);
-    assert.deepEqual(hidden.rows, [[], [], []]);
+    assert.deepEqual(hidden.sections, []);
     assert.deepEqual(hidden.upcoming, []);
+  });
+
+  await t.test("sends only rows the viewer can see something in", async () => {
+    const sent = async (rows) => (await home(rows)).sections.map((section) => section.name);
+    const rows = [
+      row("Manual", { name: "Shown" }),
+      row("Manual", { name: "Hidden", visible: false }),
+      row("Manual", { name: "Not yet", startsAt: at(hour).toISOString() }),
+      row("Manual", { name: "Over", endsAt: at(-hour).toISOString() }),
+      row("Manual", { name: "Unknown picks", filter: randomUUID() }),
+      row("By cast", { name: "Nobody", filter: `nobody ${word}` }),
+      row("Trending now", { name: "Sample rankings" }),
+    ];
+    assert.deepEqual(await sent(rows), ["Shown", "Sample rankings"]);
+
+    // Rankings and viewer activity have no real source yet, so only development fills them.
+    const environment = process.env.MATKA_ENV;
+    process.env.MATKA_ENV = "staging";
+    try {
+      const response = await fetch(`${base}/api/v1/home`, { headers: { cookie: `__Host-matka=${token}` } });
+      assert.deepEqual((await response.json()).sections.map((section) => section.name), ["Shown"]);
+    } finally {
+      process.env.MATKA_ENV = environment;
+    }
+  });
+
+  await t.test("never lets a response be cached", async () => {
+    const response = await fetch(`${base}/api/v1/home`);
+    assert.equal(response.status, 403);
+    assert.equal(response.headers.get("cache-control"), "no-store");
   });
 
   // Leave the homepage as other tests and local development expect it.
