@@ -59,7 +59,22 @@ const indiaDate = (value: string | null | undefined) =>
     : "—";
 const planKey = (plan: Plan) => `${plan.planId ?? plan.offerVersion}:${plan.billingMethod ?? "PREPAID"}`;
 
-function Icon({ kind }: { kind: "play" | "arrow" | "lock" | "device" | "check" | "close" }) {
+type IconKind =
+  | "play"
+  | "arrow"
+  | "lock"
+  | "device"
+  | "check"
+  | "close"
+  | "crown"
+  | "film"
+  | "sparkle"
+  | "heart"
+  | "clock"
+  | "key"
+  | "pin"
+  | "moon";
+function Icon({ kind }: { kind: IconKind }) {
   const paths = {
     play: <path d="m9 6 9 6-9 6V6Z" />,
     arrow: <path d="M5 12h13m-6-6 6 6-6 6" />,
@@ -77,6 +92,34 @@ function Icon({ kind }: { kind: "play" | "arrow" | "lock" | "device" | "check" |
     ),
     check: <path d="m5 12 4 4L19 6" />,
     close: <path d="m6 6 12 12M18 6 6 18" />,
+    crown: <path d="m4 8 4 4 4-6 4 6 4-4-2 10H6L4 8Z" />,
+    film: (
+      <>
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <path d="M7 5v14M17 5v14M3 9h4m10 0h4M3 15h4m10 0h4" />
+      </>
+    ),
+    sparkle: <path d="M12 3v4m0 10v4M3 12h4m10 0h4M6 6l2.5 2.5m7 7L18 18M6 18l2.5-2.5m7-7L18 6" />,
+    heart: <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z" />,
+    clock: (
+      <>
+        <circle cx="12" cy="12" r="8" />
+        <path d="M12 8v4l3 2" />
+      </>
+    ),
+    key: (
+      <>
+        <circle cx="8" cy="15" r="4" />
+        <path d="m11 12 8-8m-3 3 2 2m-4 0 1.5 1.5" />
+      </>
+    ),
+    pin: (
+      <>
+        <path d="M12 21s-6-5.7-6-11a6 6 0 0 1 12 0c0 5.3-6 11-6 11Z" />
+        <circle cx="12" cy="10" r="2" />
+      </>
+    ),
+    moon: <path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5Z" />,
   } as const;
   return (
     <svg
@@ -130,6 +173,69 @@ function Logo() {
     </div>
   );
 }
+// Sliding tags on the sign-in screen. Each repeats what the product already promises elsewhere.
+const tagRows: { kind: IconKind; label: string }[][] = [
+  [
+    { kind: "crown", label: "Matka originals" },
+    { kind: "film", label: "Films and series" },
+    { kind: "sparkle", label: "Grown-up stories" },
+    { kind: "device", label: "Two devices, one account" },
+    { kind: "lock", label: "Sign in with OTP" },
+  ],
+  [
+    { kind: "moon", label: "Thrillers and mysteries" },
+    { kind: "heart", label: "Romance and drama" },
+    { kind: "clock", label: "Short films" },
+    { kind: "key", label: "No password needed" },
+    { kind: "pin", label: "Streaming in India" },
+  ],
+];
+// Each track holds the tags three times, so it is wider than large screens, and a second
+// track follows so the loop has no seam. Screen readers hear the tags once.
+function TagStrip({ row, reverse = false }: { row: number; reverse?: boolean }) {
+  const tags = tagRows[row];
+  return (
+    <div className={`matkaTags ${reverse ? "isReverse" : ""}`}>
+      {[0, 1].map((track) => (
+        <ul key={track} className="matkaTagTrack" aria-hidden={track === 1 || undefined}>
+          {[0, 1, 2].flatMap((set) =>
+            tags.map((tag) => (
+              <li key={`${set}-${tag.label}`} aria-hidden={(track === 0 && set > 0) || undefined}>
+                <Icon kind={tag.kind} />
+                {tag.label}
+              </li>
+            )),
+          )}
+        </ul>
+      ))}
+    </div>
+  );
+}
+
+// The development sign-in backdrop: tilted columns of the sample posters drifting in turn up and
+// down. Each column repeats its set once so the loop has no seam.
+const wallColumns = Array.from({ length: 16 }, (_, column) =>
+  Array.from({ length: 7 }, (_, row) => (column * 5 + row * 7) % 12),
+);
+function PosterWall() {
+  return (
+    <div className="matkaWall">
+      {wallColumns.map((posters, column) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: The wall is fixed decoration and never reorders.
+        <div className="matkaWallColumn" key={column}>
+          {[...posters, ...posters].map((poster, i) => (
+            <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: Posters repeat within a column by design.
+              key={i}
+              style={{ backgroundPosition: `${(poster % 6) * 20}% ${poster < 6 ? 0 : 100}%` }}
+            />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Button({ children, className = "", ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button className={`matkaButton ${className}`} {...props}>
@@ -487,7 +593,10 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
   if (stage === "login" || stage === "otp" || stage === "replace")
     return (
       <div className={`${viewerClass} matkaGate`}>
-        <div className="matkaBackdrop" aria-hidden="true" />
+        <div className="matkaBackdrop" aria-hidden="true">
+          {isDevelopment && <PosterWall />}
+        </div>
+        <TagStrip row={0} />
         <header className="matkaTopbar">
           <Logo />
           <span className="matkaTopNote">India · Streaming for grown-up stories</span>
@@ -509,7 +618,8 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
                 }}
               >
                 <label htmlFor="phone">Mobile number</label>
-                <div className="matkaInputGroup">
+                {/* Indian mobile numbers have ten digits and start with 6 to 9. The server has the final say. */}
+                <div className={`matkaInputGroup ${/^[6-9]\d{9}$/.test(phone) ? "isValid" : ""}`}>
                   <span>+91</span>
                   <input
                     id="phone"
@@ -693,6 +803,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
             </section>
           )}
         </main>
+        <TagStrip row={1} reverse />
         <footer className="matkaFooter">
           <span>© Matka OTT</span>
           <span>Help · Privacy · Terms</span>

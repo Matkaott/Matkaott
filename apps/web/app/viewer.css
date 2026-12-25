@@ -18,6 +18,8 @@ body:has(.matkaViewer){margin:0}
   --warm: #fff9ef;
   --muted: #b8aaa0;
   --line: rgba(255, 255, 255, 0.15);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   min-height: 100dvh;
   background: var(--ink);
   color: var(--warm);
@@ -53,10 +55,42 @@ body:has(.matkaViewer){margin:0}
   background: linear-gradient(90deg, #110c08 0%, #1d1510 46%, #2b1e16 100%);
   filter: saturate(0.76);
 }
-.matkaDevelopment .matkaBackdrop {
-  background:
-    linear-gradient(90deg, rgba(17, 12, 8, 0.95) 0%, rgba(17, 12, 8, 0.75) 46%, rgba(17, 12, 8, 0.5) 100%),
-    url(/posters.png) center / cover;
+
+.matkaWall {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 150px;
+  gap: 12px;
+  height: 1659px;
+  transform: translate(-50%, -50%) rotate(-12deg);
+}
+.matkaWallColumn {
+  align-self: start;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  animation: matka-wall 90s linear infinite;
+  will-change: transform;
+}
+.matkaWallColumn:nth-child(even) {
+  animation-direction: reverse;
+}
+.matkaWallColumn span {
+  display: block;
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+  background: url(/posters.png) no-repeat;
+  background-size: 600% 200%;
+}
+.matkaDevelopment .matkaBackdrop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(90deg, rgba(17, 12, 8, 0.9) 0%, rgba(17, 12, 8, 0.72) 46%, rgba(17, 12, 8, 0.55) 100%);
 }
 .matkaBackdrop::after {
   content: "";
@@ -65,6 +99,7 @@ body:has(.matkaViewer){margin:0}
   background:
     radial-gradient(ellipse at 65% 36%, transparent 0 18%, rgba(8, 6, 4, 0.64) 78%),
     linear-gradient(0deg, #100d0a 0%, transparent 30%, #100d0a 100%);
+  z-index: 1;
 }
 .matkaTopbar,
 .matkaFooter {
@@ -115,8 +150,50 @@ body:has(.matkaViewer){margin:0}
 .matkaGate {
   position: relative;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto auto 1fr auto auto;
   overflow: hidden;
+}
+.matkaTags {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  overflow: hidden;
+  padding: 12px 0;
+  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+}
+.matkaTagTrack {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  margin: 0;
+  padding: 0 10px 0 0;
+  list-style: none;
+  animation: matka-tags 90s linear infinite;
+}
+.matkaTags.isReverse .matkaTagTrack {
+  animation-direction: reverse;
+}
+.matkaTags:hover .matkaTagTrack {
+  animation-play-state: paused;
+}
+.matkaTagTrack li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 15px;
+  border: 1px solid rgba(255, 192, 82, 0.2);
+  border-radius: 10px;
+  background: rgba(22, 16, 12, 0.72);
+  backdrop-filter: blur(8px);
+  color: #f3e7da;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.matkaTagTrack svg {
+  width: 16px;
+  height: 16px;
+  color: var(--gold);
 }
 .matkaGateMain {
   position: relative;
@@ -133,6 +210,7 @@ body:has(.matkaViewer){margin:0}
   background: linear-gradient(145deg, rgba(39, 31, 24, 0.94), rgba(20, 16, 13, 0.96));
   box-shadow: 0 28px 80px rgba(0, 0, 0, 0.46);
   backdrop-filter: blur(20px);
+  animation: matka-rise 0.7s var(--ease-out) backwards;
 }
 .matkaKicker {
   margin: 0 0 10px;
@@ -178,10 +256,31 @@ body:has(.matkaViewer){margin:0}
   border: 1px solid rgba(255, 255, 255, 0.24);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.07);
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    background-color 0.2s ease;
 }
-.matkaInputGroup:focus-within {
-  border-color: var(--gold);
-  box-shadow: 0 0 0 3px rgba(255, 192, 82, 0.12);
+.matkaInputGroup,
+.matkaOtpInput {
+  --field: 255, 192, 82;
+}
+/* The field's own border shows focus, so the input inside needs no outline of its own. */
+.matkaViewer .matkaInputGroup input:focus-visible,
+.matkaViewer .matkaOtpInput:focus-visible {
+  outline: none;
+}
+.matkaInputGroup:focus-within,
+.matkaOtpInput:focus {
+  border-color: rgb(var(--field));
+  box-shadow:
+    0 0 0 1px rgb(var(--field)),
+    0 0 14px rgba(var(--field), 0.22);
+  animation: matka-glow 2.4s ease-in-out infinite alternate;
+}
+.matkaInputGroup.isValid {
+  --field: 111, 207, 138;
+  border-color: rgb(var(--field));
 }
 .matkaInputGroup span {
   height: 32px;
@@ -216,12 +315,24 @@ body:has(.matkaViewer){margin:0}
   border-radius: 9px;
   font-weight: 800;
   transition:
-    transform 0.18s ease,
-    background 0.18s ease,
-    border-color 0.18s ease;
+    transform 0.18s var(--ease-out),
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    opacity 0.18s ease;
 }
 .matkaButton:hover:not(:disabled) {
   transform: translateY(-1px);
+}
+.matkaButton:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+  transition-duration: 0.06s;
+}
+.matkaButton svg {
+  transition: transform 0.2s var(--ease-out);
+}
+.matkaButton:hover:not(:disabled) svg {
+  transform: translateX(2px);
 }
 .matkaButton:disabled {
   cursor: not-allowed;
@@ -233,9 +344,26 @@ body:has(.matkaViewer){margin:0}
   background: var(--gold);
   color: #221507;
 }
+.matkaPrimary:hover:not(:disabled) {
+  background: #ffcb6e;
+}
 .matkaAuthCard .matkaPrimary {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
   width: 100%;
   margin-top: 18px;
+}
+/* A soft light passes over the main action every few seconds. */
+.matkaAuthCard .matkaPrimary:not(:disabled)::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: -1;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.38), transparent);
+  animation: matka-sheen 5s ease-in-out 1.2s infinite backwards;
+  pointer-events: none;
 }
 .matkaFineprint {
   display: flex;
@@ -259,6 +387,19 @@ body:has(.matkaViewer){margin:0}
 }
 .matkaError {
   color: #ffac9d;
+  animation: matka-fade 0.3s ease backwards;
+}
+/* A new error shakes the field it is about, once, then a focused field glows again. */
+.matkaAuthCard:has(.matkaError) :is(.matkaInputGroup, .matkaOtpInput) {
+  animation: matka-shake 0.4s ease-in-out;
+}
+.matkaAuthCard:has(.matkaError) :is(.matkaInputGroup:focus-within, .matkaOtpInput:focus) {
+  animation:
+    matka-shake 0.4s ease-in-out,
+    matka-glow 2.4s ease-in-out 0.4s infinite alternate;
+}
+.matkaSuccess {
+  animation: matka-fade 0.3s ease backwards;
 }
 .matkaSuccess {
   color: #b8e1bb;
@@ -283,10 +424,11 @@ body:has(.matkaViewer){margin:0}
   background: rgba(255, 255, 255, 0.07);
   letter-spacing: 0.42em;
   text-align: center;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
 }
-.matkaOtpInput:focus {
-  border-color: var(--gold);
-}
+
 .matkaOtpLinks {
   display: flex;
   justify-content: center;
@@ -302,6 +444,7 @@ body:has(.matkaViewer){margin:0}
   border: 0;
   background: transparent;
   color: inherit;
+  transition: color 0.18s ease;
 }
 .matkaOtpLinks button:not(:disabled),
 .matkaTextButton:hover,
@@ -327,6 +470,12 @@ body:has(.matkaViewer){margin:0}
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 11px;
   cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+.matkaDeviceChoice:hover {
+  border-color: rgba(255, 255, 255, 0.28);
 }
 .matkaDeviceChoice.isSelected {
   border-color: rgba(255, 192, 82, 0.8);
@@ -363,6 +512,7 @@ body:has(.matkaViewer){margin:0}
   color: var(--gold);
 }
 .matkaCheck svg {
+  animation: matka-pop 0.32s var(--ease-spring);
   width: 17px;
   height: 17px;
   color: var(--gold);
@@ -450,6 +600,20 @@ body:has(.matkaViewer){margin:0}
 }
 .matkaSectionIntro {
   max-width: 650px;
+  animation: matka-rise 0.5s var(--ease-out) backwards;
+}
+.matkaPlanCard,
+.matkaCheckoutCard {
+  animation: matka-rise 0.5s var(--ease-out) backwards;
+}
+.matkaPlanCard:nth-child(2) {
+  animation-delay: 60ms;
+}
+.matkaPlanCard:nth-child(3) {
+  animation-delay: 120ms;
+}
+.matkaPlanCard:nth-child(n + 4) {
+  animation-delay: 180ms;
 }
 .matkaSectionIntro > p:last-child {
   max-width: 480px;
@@ -470,6 +634,9 @@ body:has(.matkaViewer){margin:0}
   background: rgba(255, 255, 255, 0.04);
   color: white;
   text-align: left;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease;
 }
 .matkaTrailer:hover,
 .matkaTrailer.isOpen {
@@ -523,6 +690,9 @@ body:has(.matkaViewer){margin:0}
 }
 .matkaPlanCard {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
   min-height: 200px;
   padding: 20px;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -530,6 +700,11 @@ body:has(.matkaViewer){margin:0}
   background: #211b16;
   color: #f9f0e5;
   text-align: left;
+  transition:
+    transform 0.22s var(--ease-out),
+    border-color 0.22s ease,
+    box-shadow 0.22s ease,
+    background-color 0.22s ease;
 }
 .matkaPlanCard:hover:not(:disabled) {
   border-color: rgba(255, 192, 82, 0.7);
@@ -537,6 +712,7 @@ body:has(.matkaViewer){margin:0}
 }
 .matkaPlanCard.isSelected {
   border-color: var(--gold);
+  background: #261f18;
   box-shadow:
     0 0 0 1px var(--gold),
     0 15px 35px rgba(0, 0, 0, 0.2);
@@ -549,6 +725,10 @@ body:has(.matkaViewer){margin:0}
   display: flex;
   justify-content: space-between;
   gap: 8px;
+}
+.matkaPlanTop {
+  min-height: 21px;
+  align-items: center;
 }
 .matkaPlanName {
   color: #dfd1c4;
@@ -565,6 +745,7 @@ body:has(.matkaViewer){margin:0}
 }
 .matkaPlanPrice {
   display: block;
+  font-variant-numeric: tabular-nums;
   margin-top: 30px;
   font-size: 30px;
   font-weight: 800;
@@ -617,6 +798,12 @@ body:has(.matkaViewer){margin:0}
   height: 21px;
   border: 1px solid #76675a;
   border-radius: 50%;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+.matkaRadio svg {
+  animation: matka-pop 0.32s var(--ease-spring);
 }
 .matkaPlanCard.isSelected .matkaRadio {
   border-color: var(--gold);
@@ -707,6 +894,10 @@ body:has(.matkaViewer){margin:0}
   border-top: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(24, 20, 16, 0.96);
   backdrop-filter: blur(18px);
+  animation: matka-slide-up 0.45s var(--ease-out) 0.15s backwards;
+}
+.matkaStickyBar strong {
+  font-variant-numeric: tabular-nums;
 }
 .matkaStickyBar small,
 .matkaStickyBar strong {
@@ -735,6 +926,7 @@ body:has(.matkaViewer){margin:0}
   margin: 0 auto;
   padding: 95px 0 80px;
   text-align: center;
+  animation: matka-rise 0.5s var(--ease-out) backwards;
 }
 .matkaStatusCard > p:not(.matkaKicker):not(.matkaError):not(.matkaPolling) {
   margin: 18px auto 0;
@@ -754,6 +946,20 @@ body:has(.matkaViewer){margin:0}
   color: var(--gold);
   font-size: 29px;
   font-weight: 700;
+  animation: matka-pop 0.45s var(--ease-spring) 0.1s backwards;
+}
+/* Pending payments show a slow ring around the dots instead of a static glyph. */
+.matkaStatusIcon:not(.isFailed):not(.isPaid) {
+  position: relative;
+}
+.matkaStatusIcon:not(.isFailed):not(.isPaid)::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 2px solid transparent;
+  border-top-color: var(--gold);
+  border-radius: 50%;
+  animation: matka-spin 1.4s linear infinite;
 }
 .matkaStatusIcon.isFailed {
   background: rgba(255, 135, 117, 0.12);
@@ -762,6 +968,11 @@ body:has(.matkaViewer){margin:0}
 .matkaStatusIcon.isPaid svg {
   width: 25px;
   height: 25px;
+}
+.matkaStatusIcon.isPaid path {
+  stroke-dasharray: 30;
+  stroke-dashoffset: 30;
+  animation: matka-draw 0.45s var(--ease-out) 0.4s forwards;
 }
 .matkaOrderSummary,
 .matkaReceipt {
@@ -898,6 +1109,9 @@ body:has(.matkaViewer){margin:0}
   padding: 10px 15px;
 }
 .matkaGlass {
+  transition:
+    border-color 0.2s ease,
+    color 0.2s ease;
   border: 1px solid rgba(255, 255, 255, 0.27);
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.08);
@@ -1012,6 +1226,13 @@ body:has(.matkaViewer){margin:0}
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.035);
+  transition: border-color 0.2s ease;
+}
+.matkaHomeDevice:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+}
+.matkaConfirmButtons {
+  animation: matka-fade 0.2s ease backwards;
 }
 .matkaCurrentTag {
   color: var(--gold);
@@ -1054,6 +1275,7 @@ body:has(.matkaViewer){margin:0}
   color: #f1d49f;
   font-size: 12px;
   box-shadow: 0 15px 40px rgba(0, 0, 0, 0.3);
+  animation: matka-slide-up 0.35s var(--ease-out) backwards;
 }
 .matkaToast button {
   display: grid;
@@ -1096,6 +1318,29 @@ body:has(.matkaViewer){margin:0}
   }
   .matkaGateMain {
     padding: 20px;
+  }
+  .matkaDevelopment .matkaBackdrop::before {
+    background: rgba(17, 12, 8, 0.62);
+  }
+  .matkaWall {
+    grid-auto-columns: 120px;
+  }
+  .matkaTags {
+    padding: 9px 0;
+  }
+  .matkaTagTrack {
+    gap: 8px;
+    padding-right: 8px;
+    animation-duration: 75s;
+  }
+  .matkaTagTrack li {
+    gap: 7px;
+    padding: 7px 12px;
+    font-size: 12px;
+  }
+  .matkaTagTrack svg {
+    width: 14px;
+    height: 14px;
   }
   .matkaPlansMain {
     width: calc(100% - 32px);
@@ -1186,12 +1431,96 @@ body:has(.matkaViewer){margin:0}
     margin-top: -2px;
   }
 }
+@keyframes matka-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+@keyframes matka-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes matka-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+@keyframes matka-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes matka-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes matka-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes matka-tags {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes matka-wall {
+  to {
+    transform: translateY(calc(-50% - 6px));
+  }
+}
+@keyframes matka-sheen {
+  0% {
+    transform: translateX(-120%) skewX(-20deg);
+  }
+  30%,
+  100% {
+    transform: translateX(320%) skewX(-20deg);
+  }
+}
+@keyframes matka-glow {
+  to {
+    box-shadow:
+      0 0 0 1px rgb(var(--field)),
+      0 0 26px rgba(var(--field), 0.45);
+  }
+}
+@keyframes matka-shake {
+  20%,
+  60% {
+    transform: translateX(-6px);
+  }
+  40%,
+  80% {
+    transform: translateX(6px);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .matkaButton,
-  .matkaPosterCard > span {
+  /* Everything appears in its final state. Selectors match the specificity of the rules they undo. */
+  .matkaViewer *,
+  .matkaViewer *::before,
+  .matkaViewer *::after,
+  .matkaRadio svg,
+  .matkaCheck svg,
+  .matkaButton svg,
+  .matkaPlanCard:nth-child(n),
+  .matkaTags.isReverse .matkaTagTrack,
+  .matkaAuthCard .matkaPrimary:not(:disabled)::after,
+  .matkaInputGroup:focus-within,
+  .matkaOtpInput:focus,
+  .matkaAuthCard:has(.matkaError) :is(.matkaInputGroup, .matkaOtpInput),
+  .matkaAuthCard:has(.matkaError) :is(.matkaInputGroup:focus-within, .matkaOtpInput:focus),
+  .matkaStatusIcon:not(.isFailed):not(.isPaid)::after {
+    animation: none;
     transition: none;
   }
-  .matkaPulse {
+  .matkaStatusIcon.isPaid path {
     animation: none;
+    stroke-dashoffset: 0;
   }
 }

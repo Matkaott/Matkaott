@@ -43,6 +43,10 @@ function Art({ title, kind = "poster", narrow, alt = "" }: ArtProps) {
     </picture>
   );
 }
+function initials(name: string) {
+  const words = name.trim().split(/\s+/);
+  return (words.length > 1 ? words[0][0] + words[words.length - 1][0] : name.slice(0, 2)).toUpperCase();
+}
 type Actions = {
   open: (title: Title) => void;
   search: (query: string) => void;
@@ -107,8 +111,9 @@ function Shelf({ section, titles, actions }: { section: Section; titles: Title[]
           <small>
             {name} · {current.format}
           </small>
-          <h2>{current.name}</h2>
-          <p>{current.story}</p>
+          {/* Keyed so each slide's words ease in, while the live region itself stays mounted. */}
+          <h2 key={`name-${current.id}`}>{current.name}</h2>
+          <p key={`story-${current.id}`}>{current.story}</p>
           <div className={s.actions}>
             <button type="button" className={s.primary} onClick={() => actions.open(current)}>
               View details
@@ -149,9 +154,11 @@ function Shelf({ section, titles, actions }: { section: Section; titles: Title[]
         {labels
           ? labels.map((label) => (
               <button type="button" className={s.chip} key={label} onClick={() => actions.search(label)}>
-                {/* A title's poster is not the actor's portrait, so catalogue cast circles stay blank. */}
+                {/* A title's poster is not the actor's portrait, so cast circles show initials. */}
                 {layout === "Cast" && (
-                  <Art title={{ ...(titles.find((t) => t.cast.includes(label)) ?? current), artwork: null }} />
+                  <span className={s.monogram} aria-hidden>
+                    {initials(label)}
+                  </span>
                 )}
                 {label}
               </button>
@@ -337,7 +344,7 @@ export default function Discovery({
           {!rows.length && <p className={s.shelf}>No visible sections for this viewer and time.</p>}
         </>
       ) : (
-        <div className={s.shelf}>
+        <div key={page} className={`${s.shelf} ${s.enter}`}>
           <h2>{page}</h2>
           {page === "Search" && (
             <>

@@ -9,6 +9,7 @@
     sans-serif;
   --gold: #ffc052;
   --pad: clamp(16px, 5cqw, 84px);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   min-width: 0;
 }
 .discovery * {
@@ -23,6 +24,16 @@
   border-radius: 10px;
   min-height: 44px;
   padding: 9px 15px;
+  transition:
+    color 0.18s ease,
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.2s ease,
+    transform 0.18s var(--ease-out);
+}
+.discovery button:active {
+  transform: scale(0.97);
+  transition-duration: 0.06s;
 }
 .discovery :is(button, input, select):focus-visible {
   outline: 3px solid var(--gold);
@@ -74,6 +85,9 @@
   background: none;
   border: 0;
 }
+.header nav button {
+  box-shadow: inset 0 0 var(--gold);
+}
 .header nav button[aria-current] {
   color: var(--gold);
   box-shadow: inset 0 -2px var(--gold);
@@ -103,6 +117,9 @@ img.art {
   background: #302e39;
 }
 .feature .art {
+  animation: settle 0.9s var(--ease-out) backwards;
+  /* Fades the artwork's left edge into the copy side, so no seam shows. */
+  mask-image: linear-gradient(90deg, transparent, #000 35%);
   position: absolute;
   inset: 0 0 0 auto;
   width: 63%;
@@ -122,6 +139,12 @@ img.art {
 }
 .copy {
   max-width: 490px;
+}
+.copy :is(h2, p) {
+  animation: rise 0.55s var(--ease-out) backwards;
+}
+.copy p {
+  animation-delay: 70ms;
 }
 .copy h2 {
   font-size: clamp(46px, 7cqw, 96px);
@@ -148,12 +171,19 @@ img.art {
 }
 .slides span {
   display: block;
-  width: 26px;
+  width: 18px;
   height: 4px;
   background: #ffffff61;
   border-radius: 4px;
+  transition:
+    width 0.35s var(--ease-out),
+    background-color 0.25s ease;
+}
+.slides button:hover span {
+  background: #ffffffa0;
 }
 .slides button[aria-pressed="true"] span {
+  width: 34px;
   background: var(--gold);
 }
 .shelf {
@@ -209,6 +239,28 @@ img.art {
   color: #ffc052;
   text-shadow: 0 2px 8px #000;
 }
+.cover {
+  transition:
+    transform 0.3s var(--ease-out),
+    box-shadow 0.3s ease;
+}
+.cover .art {
+  transition: transform 0.5s var(--ease-out);
+}
+.card :is(strong, small) {
+  transition: color 0.2s ease;
+}
+.card:hover .cover,
+.card:focus-visible .cover {
+  transform: translateY(-4px);
+  box-shadow: 0 14px 28px #0009;
+}
+.card:hover .cover .art {
+  transform: scale(1.04);
+}
+.card:hover strong {
+  color: var(--gold);
+}
 .card:hover .art {
   box-shadow: inset 0 0 0 2px var(--gold);
 }
@@ -229,6 +281,9 @@ img.art {
 .shelf[data-layout="Landscape"] span.art {
   transform: translateY(-16%);
 }
+.shelf[data-layout="Landscape"] .card:hover span.art {
+  transform: translateY(-16%) scale(1.04);
+}
 .rail .chip {
   flex: none;
   min-width: 120px;
@@ -237,6 +292,27 @@ img.art {
   background: none;
   border: 0;
   padding: 0;
+}
+.monogram {
+  display: grid;
+  place-items: center;
+  width: 98px;
+  aspect-ratio: 1;
+  margin: 0 auto 8px;
+  border: 1px solid #ffc05240;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 25%, #4a3626, #241b14 70%);
+  color: var(--gold);
+  font-size: 30px;
+  font-weight: bold;
+  letter-spacing: -0.02em;
+  transition:
+    transform 0.3s var(--ease-out),
+    border-color 0.2s ease;
+}
+.chip:hover .monogram {
+  transform: translateY(-3px);
+  border-color: var(--gold);
 }
 .chip .art {
   width: 98px;
@@ -266,6 +342,12 @@ img.art {
   gap: 24px 16px;
   padding-bottom: 64px;
 }
+.grid .card {
+  animation: rise 0.4s var(--ease-out) backwards;
+}
+.enter {
+  animation: fade 0.3s ease backwards;
+}
 .shelf input {
   width: 100%;
   cursor: text;
@@ -279,8 +361,15 @@ img.art {
   background: #1f1915;
   max-height: 90dvh;
 }
+.detail[open] {
+  animation: lift 0.32s var(--ease-out) backwards;
+}
+.detail[open]::backdrop {
+  animation: fade 0.3s ease backwards;
+}
 .detail::backdrop {
   background: #090705d9;
+  backdrop-filter: blur(3px);
 }
 .detail .close {
   display: block;
@@ -337,6 +426,7 @@ img.art {
   }
   .feature .art {
     width: 100%;
+    mask-image: none;
   }
   .feature:after {
     background: linear-gradient(0deg, #181410 0%, #181410ee 35%, #18141020 90%);
@@ -346,5 +436,72 @@ img.art {
   }
   .actions button {
     padding: 8px 10px;
+  }
+}
+
+/* Rows ease in as they scroll into view, where the browser supports scroll timelines. */
+@supports (animation-timeline: view()) {
+  .discovery[data-preview="false"] :is(.shelf, .feature:not([data-layout="Hero carousel"])) {
+    animation: reveal linear backwards;
+    animation-timeline: view();
+    animation-range: entry 0% entry 35%;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes lift {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+}
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Selectors match the specificity of the rules they undo. */
+  .discovery *,
+  .discovery *::before,
+  .discovery *::after,
+  .discovery :is(button, input, select),
+  .copy :is(h2, p),
+  .feature .art,
+  .grid .card,
+  .cover .art,
+  .card :is(strong, small),
+  .slides span,
+  .header nav button,
+  .detail[open],
+  .detail[open]::backdrop,
+  .discovery[data-preview="false"] :is(.shelf, .feature:not([data-layout="Hero carousel"])) {
+    animation: none;
+    transition: none;
+  }
+  .card:hover .cover,
+  .card:focus-visible .cover,
+  .card:hover .cover .art,
+  .chip:hover .monogram {
+    transform: none;
+  }
+  .shelf[data-layout="Landscape"] .card:hover span.art {
+    transform: translateY(-16%);
   }
 }
