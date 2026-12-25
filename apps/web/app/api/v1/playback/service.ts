@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@matka/database";
 import { playbackCommand } from "@matka/contracts/v1";
-import { paidThrough } from "../commerce";
+import { paidThrough, watchableUntil } from "../commerce";
 import { apiError } from "../errors";
 import { cookieDigest, newToken, sessionCookie, tokenDigest, viewerAccount } from "../viewer";
 
@@ -136,10 +136,8 @@ export async function demoSeries(request: Request) {
 async function authorize(
   tx: Prisma.TransactionClient, accountId: string, assetId: string, sessionExpiry: Date, now: Date,
 ) {
-  const until = await paidThrough(tx, accountId, now);
-  if (!until || !await tx.ageDeclaration.findFirst({
-    where: { accountId, copyVersion: "age-v1", declared: true, declaredAt: { lte: now } },
-  })) return null;
+  const until = await watchableUntil(tx, accountId, now);
+  if (!until) return null;
   const playable = await tx.playableAsset.findUnique({
     where: { id: assetId, ...readyAsset },
     select: {

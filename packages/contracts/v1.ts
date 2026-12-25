@@ -130,6 +130,42 @@ export const titleCard = z.strictObject({
   artwork: z.strictObject({ id: z.uuid(), alt: z.string() }).nullable(),
 });
 export type TitleCard = z.infer<typeof titleCard>;
+// Something the viewer can start: a film's main feature or one episode.
+const playable = z.strictObject({
+  assetId: z.uuid(),
+  minutes: z.int().positive().nullable(),
+  // Where this viewer stopped last time, or 0.
+  seconds: z.int().min(0),
+});
+export const titleDetail = titleCard.extend({
+  genres: z.array(z.string()),
+  rating: z.string(),
+  advice: z.string().nullable(),
+  descriptors: z.array(z.string()),
+  languages: z.array(z.string()),
+  // Films and short films only. Series play by episode.
+  feature: playable.nullable(),
+  seasons: z.array(
+    z.strictObject({
+      number: z.int().positive(),
+      name: z.string().nullable(),
+      // In episode order. media is null until the episode can be watched.
+      episodes: z.array(
+        z.strictObject({
+          number: z.int().positive(),
+          name: z.string().nullable(),
+          synopsis: z.string().nullable(),
+          media: playable.nullable(),
+        }),
+      ),
+    }),
+  ),
+  // An approved trailer is ready. Trailer playback is a separate feature.
+  trailer: z.boolean(),
+  // The viewer has paid access and has declared their age, so playback is allowed.
+  canPlay: z.boolean(),
+});
+export type TitleDetail = z.infer<typeof titleDetail>;
 export const searchLimit = 100;
 const text = z.string().trim().max(searchLimit).optional();
 // q matches part of a title, genre or cast name. genre and cast match one whole name.
@@ -178,7 +214,7 @@ export const scheduleTitleRequest = titleActionRequest.extend({ publishAt: z.iso
 
 export const errorResponse = z.strictObject({
   error: z.union([
-    z.strictObject({ code: z.enum(["INVALID_REQUEST", "FORBIDDEN", "INTERNAL_ERROR", "LEASE_EXPIRED", "STALE_REVISION"]) }),
+    z.strictObject({ code: z.enum(["INVALID_REQUEST", "FORBIDDEN", "NOT_FOUND", "INTERNAL_ERROR", "LEASE_EXPIRED", "STALE_REVISION"]) }),
     z.strictObject({
       code: z.enum(["RATE_LIMITED", "UNAVAILABLE"]),
       retryAfterSeconds: z.int().positive(),

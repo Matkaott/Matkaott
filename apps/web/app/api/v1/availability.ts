@@ -1,5 +1,6 @@
 import "server-only";
-import type { TitleCard, TitlesQuery } from "@matka/contracts/v1";
+import type { TitleCard, TitleDetail, TitlesQuery } from "@matka/contracts/v1";
+import { watchableUntil } from "./commerce";
 import type { Prisma } from "@matka/database";
 import { currentRights, eligibleTitle, readyAsset } from "@matka/database/title";
 
@@ -96,5 +97,67 @@ export async function searchTitles(
       return row ? [toCard(row)] : [];
     }),
     page: { limit, offset, nextOffset: ordered.length > offset + limit ? offset + limit : null },
+  };
+}
+
+// One available title with what this viewer may do with it. Null when the title is not available.
+export async function titleDetail(
+  db: Prisma.TransactionClient, accountId: string, id: string, time = new Date(),
+): Promise<TitleDetail | null> {
+  const media = {
+    where: readyAsset,
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: 1,
+    select: { id: true, durationSeconds: true, progress: { where: { profileId: accountId }, select: { seconds: true } } },
+  } satisfies Prisma.PlayableAssetFindManyArgs;
+  const title = await db.title.findFirst({
+    where: { ...availableAt(time), id },
+    select: {
+      ...cardFields, rating: true, ratingAdvice: true, descriptors: true, languages: true,
+      assets: media,
+      seasons: {
+        orderBy: { number: "asc" },
+        select: {
+          number: true, name: true,
+          episodes: { orderBy: { number: "asc" }, select: { number: true, name: true, synopsis: true, assets: media } },
+        },
+      },
+      trailers: {
+        where: { approvedForPreview: true, asset: { state: "READY" } },
+        take: 1,
+        select: { id: true },
+      },
+    },
+  });
+  if (!title) return null;
+  const playable = (assets: typeof title.assets) => {
+    const [asset] = assets;
+    return asset
+      ? {
+          assetId: asset.id,
+          minutes: asset.durationSeconds ? Math.max(1, Math.round(asset.durationSeconds / 60)) : null,
+          seconds: asset.progress[0]?.seconds ?? 0,
+        }
+      : null;
+  };
+  const series = title.format === "SERIES";
+  return {
+    ...toCard(title),
+    genres: title.genres,
+    rating: title.rating ?? "",
+    advice: title.ratingAdvice,
+    descriptors: title.descriptors,
+    languages: title.languages,
+    feature: series ? null : playable(title.assets),
+    seasons: series
+      ? title.seasons
+          .filter((season) => season.episodes.length)
+          .map(({ number, name, episodes }) => ({
+            number, name,
+            episodes: episodes.map(({ assets, ...episode }) => ({ ...episode, media: playable(assets) })),
+          }))
+      : [],
+    trailer: title.trailers.length > 0,
+    canPlay: Boolean(await watchableUntil(db, accountId, time)),
   };
 }

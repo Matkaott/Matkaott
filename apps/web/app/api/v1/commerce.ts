@@ -63,6 +63,16 @@ export async function paidThrough(
   return found ? cursor : null;
 }
 
+// Playback needs paid access and a current age declaration. Returns when access ends, or null.
+export async function watchableUntil(tx: Prisma.TransactionClient, accountId: string, now: Date) {
+  const until = await paidThrough(tx, accountId, now);
+  const declared = until && await tx.ageDeclaration.findFirst({
+    where: { accountId, copyVersion: "age-v1", declared: true, declaredAt: { lte: now } },
+    select: { id: true },
+  });
+  return declared ? until : null;
+}
+
 const day = 86400000;
 
 function offerPreview(offer: {

@@ -2,8 +2,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import s from "./DemoPlayer.module.css";
 
-type Episode = { assetId: string; number: number; name: string; seconds: number };
-type Series = { name: string; rating: string; descriptors: string[]; episodes: Episode[] };
+export type Episode = { assetId: string; number: number; name: string; seconds: number };
+export type Series = { name: string; rating: string; descriptors: string[]; episodes: Episode[] };
 type Grant = { generation: string; token: string; expiresAt: string; resumeSeconds: number };
 type Lease = Grant & { assetId: string };
 type Conflict = { generation: string; deviceLabel: string };
@@ -22,8 +22,12 @@ function credentials(grant: Grant) {
   return { generation: grant.generation, token: grant.token };
 }
 
-export default function DemoPlayer() {
-  const [series, setSeries] = useState<Series>();
+// Without props this shows the development screening shelf. Given a title, it opens straight
+// into the player for one of its episodes and reports when the viewer closes it.
+type Props = { title?: Series; first?: Episode; onClose?: () => void };
+
+export default function DemoPlayer({ title, first, onClose }: Props = {}) {
+  const [series, setSeries] = useState<Series | undefined>(title);
   const [episode, setEpisode] = useState<Episode>();
   const [conflict, setConflict] = useState<Conflict>();
   const [message, setMessage] = useState("");
@@ -51,13 +55,14 @@ export default function DemoPlayer() {
   const timer = useRef(0);
 
   useEffect(() => {
+    if (title) return;
     const controller = new AbortController();
     fetch("/api/v1/playback/demo", { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then(setSeries)
       .catch(() => {});
     return () => controller.abort();
-  }, []);
+  }, [title]);
 
   useEffect(
     () => () => {
@@ -242,7 +247,17 @@ export default function DemoPlayer() {
     video.current?.pause();
     dialog.current?.close();
     enqueue(stop);
+    onClose?.();
   }
+
+  // Starting on the next task lets a discarded first mount cancel it, so only one start reaches the server.
+  const open = useEffectEvent(() => {
+    if (first) enqueue(() => start(first));
+  });
+  useEffect(() => {
+    const timer = window.setTimeout(open, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   function togglePlay() {
     const player = video.current;
@@ -270,6 +285,192 @@ export default function DemoPlayer() {
   if (!series) return null;
   const next = series.episodes.find((item) => item.number === (episode?.number ?? 0) + 1);
 
+  const player = (
+    <dialog
+      ref={dialog}
+      aria-label={series.name}
+      className={s.player}
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+    >
+      <div className={s.stage} ref={stage}>
+        <header>
+          <strong>
+            {series.name} · {episode?.name}
+          </strong>
+          <button type="button" onClick={close}>
+            {conflict ? "Cancel" : "Close player"}
+          </button>
+        </header>
+        <p>
+          {series.rating} · {series.descriptors.join(" · ")}
+        </p>
+        {source && (
+          <>
+            <div className={s.screen}>
+              <video
+                ref={video}
+                src={source}
+                playsInline
+                disablePictureInPicture
+                disableRemotePlayback
+                controlsList="nodownload nofullscreen noremoteplayback"
+                onLoadedMetadata={(e) => {
+                  e.currentTarget.currentTime = position.current;
+                  e.currentTarget.playbackRate = speed;
+                  e.currentTarget.volume = volume;
+                  e.currentTarget.textTracks[0].mode = captions ? "showing" : "disabled";
+                  if (!resumePlaying.current) {
+                    resumePlaying.current = true;
+                    setMessage("");
+                    return;
+                  }
+                  void e.currentTarget.play().catch(() => setMessage("Press Play to begin."));
+                }}
+                onPlaying={() => {
+                  setPlaying(true);
+                  setMessage("");
+                }}
+                onWaiting={() => setMessage("Buffering…")}
+                onError={() => setMessage("Video unavailable. Retry playback.")}
+                onTimeUpdate={(e) => {
+                  position.current = Math.min(30, Math.floor(e.currentTarget.currentTime));
+                  setSeconds(position.current);
+                }}
+                onPause={(event) => {
+                  setPlaying(false);
+                  if (!event.currentTarget.ended && dialog.current?.open) enqueue(save);
+                }}
+                onEnded={() => {
+                  position.current = 30;
+                  enqueue(async () => {
+                    await stop();
+                    setFinished(true);
+                    setMessage("Episode complete.");
+                  });
+                }}
+              >
+                <track kind="captions" srcLang="en" label="English" src="/demo.vtt" />
+              </video>
+              <span className={s.mark}>MATKA · {mark}</span>
+            </div>
+            <div className={s.controls}>
+              <button type="button" onClick={togglePlay}>
+                {playing ? "Pause" : "Play"}
+              </button>
+              <input
+                aria-label="Seek"
+                type="range"
+                min="0"
+                max="30"
+                value={seconds}
+                aria-valuetext={`${seconds} seconds of 30`}
+                onChange={(e) => seek(e.target.valueAsNumber)}
+              />
+              <span>0:{String(seconds).padStart(2, "0")} / 0:30</span>
+              <label>
+                Volume{" "}
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={volume}
+                  onChange={(e) => {
+                    setVolume(e.target.valueAsNumber);
+                    if (video.current) video.current.volume = e.target.valueAsNumber;
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                aria-pressed={captions}
+                onClick={() => {
+                  if (video.current) video.current.textTracks[0].mode = captions ? "disabled" : "showing";
+                  setCaptions(!captions);
+                }}
+              >
+                Captions
+              </button>
+              <label>
+                Speed{" "}
+                <select
+                  value={speed}
+                  onChange={(e) => {
+                    setSpeed(Number(e.target.value));
+                    if (video.current) video.current.playbackRate = Number(e.target.value);
+                  }}
+                >
+                  {[0.5, 1, 1.5, 2].map((rate) => (
+                    <option key={rate} value={rate}>
+                      {rate}×
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Quality{" "}
+                <select
+                  value={quality}
+                  onChange={(e) => {
+                    const mode = e.target.value;
+                    selectedQuality.current = mode;
+                    setQuality(mode);
+                    enqueue(() => media(mode));
+                  }}
+                >
+                  <option value="Auto">Auto ({resolution}p)</option>
+                  <option value="180">180p</option>
+                  <option value="360">360p</option>
+                </select>
+              </label>
+              <button type="button" onClick={toggleFullscreen}>
+                {fullscreen ? "Exit fullscreen" : "Fullscreen"}
+              </button>
+              {next && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    enqueue(async () => {
+                      await stop();
+                      if (dialog.current?.open) await start(next);
+                    })
+                  }
+                >
+                  Next episode
+                </button>
+              )}
+            </div>
+          </>
+        )}
+        <p role="status">{message}</p>
+        {finished && next && (
+          <button type="button" onClick={() => enqueue(() => start(next))}>
+            Next episode
+          </button>
+        )}
+        {episode && conflict && (
+          <button type="button" onClick={() => enqueue(() => start(episode, conflict))}>
+            Watch here
+          </button>
+        )}
+        {finished && episode && (
+          <button type="button" onClick={() => enqueue(() => start(episode))}>
+            Replay
+          </button>
+        )}
+        {episode && !finished && !conflict && message && !message.endsWith("…") && (
+          <button type="button" onClick={() => enqueue(() => (lease.current ? media() : start(episode)))}>
+            Retry playback
+          </button>
+        )}
+      </div>
+    </dialog>
+  );
+  if (title) return player;
+
   return (
     <section className={s.shelf} aria-label="Subscriber screening">
       <div>
@@ -284,188 +485,7 @@ export default function DemoPlayer() {
           {item.seconds && item.seconds < 30 ? "Resume" : "Play"} {item.number}. {item.name}
         </button>
       ))}
-      <dialog
-        ref={dialog}
-        aria-label={series.name}
-        className={s.player}
-        onCancel={(event) => {
-          event.preventDefault();
-          close();
-        }}
-      >
-        <div className={s.stage} ref={stage}>
-          <header>
-            <strong>
-              {series.name} · {episode?.name}
-            </strong>
-            <button type="button" onClick={close}>
-              {conflict ? "Cancel" : "Close player"}
-            </button>
-          </header>
-          <p>
-            {series.rating} · {series.descriptors.join(" · ")}
-          </p>
-          {source && (
-            <>
-              <div className={s.screen}>
-                <video
-                  ref={video}
-                  src={source}
-                  playsInline
-                  disablePictureInPicture
-                  disableRemotePlayback
-                  controlsList="nodownload nofullscreen noremoteplayback"
-                  onLoadedMetadata={(e) => {
-                    e.currentTarget.currentTime = position.current;
-                    e.currentTarget.playbackRate = speed;
-                    e.currentTarget.volume = volume;
-                    e.currentTarget.textTracks[0].mode = captions ? "showing" : "disabled";
-                    if (!resumePlaying.current) {
-                      resumePlaying.current = true;
-                      setMessage("");
-                      return;
-                    }
-                    void e.currentTarget.play().catch(() => setMessage("Press Play to begin."));
-                  }}
-                  onPlaying={() => {
-                    setPlaying(true);
-                    setMessage("");
-                  }}
-                  onWaiting={() => setMessage("Buffering…")}
-                  onError={() => setMessage("Video unavailable. Retry playback.")}
-                  onTimeUpdate={(e) => {
-                    position.current = Math.min(30, Math.floor(e.currentTarget.currentTime));
-                    setSeconds(position.current);
-                  }}
-                  onPause={(event) => {
-                    setPlaying(false);
-                    if (!event.currentTarget.ended && dialog.current?.open) enqueue(save);
-                  }}
-                  onEnded={() => {
-                    position.current = 30;
-                    enqueue(async () => {
-                      await stop();
-                      setFinished(true);
-                      setMessage("Episode complete.");
-                    });
-                  }}
-                >
-                  <track kind="captions" srcLang="en" label="English" src="/demo.vtt" />
-                </video>
-                <span className={s.mark}>MATKA · {mark}</span>
-              </div>
-              <div className={s.controls}>
-                <button type="button" onClick={togglePlay}>
-                  {playing ? "Pause" : "Play"}
-                </button>
-                <input
-                  aria-label="Seek"
-                  type="range"
-                  min="0"
-                  max="30"
-                  value={seconds}
-                  aria-valuetext={`${seconds} seconds of 30`}
-                  onChange={(e) => seek(e.target.valueAsNumber)}
-                />
-                <span>0:{String(seconds).padStart(2, "0")} / 0:30</span>
-                <label>
-                  Volume{" "}
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.05"
-                    value={volume}
-                    onChange={(e) => {
-                      setVolume(e.target.valueAsNumber);
-                      if (video.current) video.current.volume = e.target.valueAsNumber;
-                    }}
-                  />
-                </label>
-                <button
-                  type="button"
-                  aria-pressed={captions}
-                  onClick={() => {
-                    if (video.current) video.current.textTracks[0].mode = captions ? "disabled" : "showing";
-                    setCaptions(!captions);
-                  }}
-                >
-                  Captions
-                </button>
-                <label>
-                  Speed{" "}
-                  <select
-                    value={speed}
-                    onChange={(e) => {
-                      setSpeed(Number(e.target.value));
-                      if (video.current) video.current.playbackRate = Number(e.target.value);
-                    }}
-                  >
-                    {[0.5, 1, 1.5, 2].map((rate) => (
-                      <option key={rate} value={rate}>
-                        {rate}×
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Quality{" "}
-                  <select
-                    value={quality}
-                    onChange={(e) => {
-                      const mode = e.target.value;
-                      selectedQuality.current = mode;
-                      setQuality(mode);
-                      enqueue(() => media(mode));
-                    }}
-                  >
-                    <option value="Auto">Auto ({resolution}p)</option>
-                    <option value="180">180p</option>
-                    <option value="360">360p</option>
-                  </select>
-                </label>
-                <button type="button" onClick={toggleFullscreen}>
-                  {fullscreen ? "Exit fullscreen" : "Fullscreen"}
-                </button>
-                {next && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      enqueue(async () => {
-                        await stop();
-                        if (dialog.current?.open) await start(next);
-                      })
-                    }
-                  >
-                    Next episode
-                  </button>
-                )}
-              </div>
-            </>
-          )}
-          <p role="status">{message}</p>
-          {finished && next && (
-            <button type="button" onClick={() => enqueue(() => start(next))}>
-              Next episode
-            </button>
-          )}
-          {episode && conflict && (
-            <button type="button" onClick={() => enqueue(() => start(episode, conflict))}>
-              Watch here
-            </button>
-          )}
-          {finished && episode && (
-            <button type="button" onClick={() => enqueue(() => start(episode))}>
-              Replay
-            </button>
-          )}
-          {episode && !finished && !conflict && message && !message.endsWith("…") && (
-            <button type="button" onClick={() => enqueue(() => (lease.current ? media() : start(episode)))}>
-              Retry playback
-            </button>
-          )}
-        </div>
-      </dialog>
+      {player}
     </section>
   );
 }

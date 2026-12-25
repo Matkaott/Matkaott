@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { searchLimit, type ArtworkKind, type HomeSection, type Section } from "@matka/contracts/v1";
+import { searchLimit, type ArtworkKind, type HomeSection, type Section, type TitleDetail } from "@matka/contracts/v1";
 import {
   catalogue,
   findTitles,
@@ -11,13 +11,15 @@ import {
   type Title,
 } from "./sample-catalogue";
 import s from "./Discovery.module.css";
-import DemoPlayer from "./DemoPlayer";
+import DemoPlayer, { type Episode, type Series } from "./DemoPlayer";
+import { useTitleDetail } from "./useTitleDetail";
 import { useTitleSearch } from "./useTitleSearch";
 
 // Viewers and staff are separate identities, so each reads crops through its own route.
 // The staff preview narrows a box, not the window, so it says when it shows a phone.
 const Artworks = createContext({ route: "/api/v1/artwork", phone: false });
 
+type Playable = NonNullable<TitleDetail["feature"]>;
 type ArtProps = { title: Title; kind?: ArtworkKind; narrow?: ArtworkKind; alt?: string };
 
 // Cards are decorative beside their names, so only larger artwork passes its description.
@@ -176,16 +178,32 @@ function Shelf({ section, titles, actions }: { section: Section; titles: Title[]
     </section>
   );
 }
-function Details({ title, actions, close }: { title: Title; actions: Actions; close: () => void }) {
+function Details({ title, actions, close, live }: { title: Title; actions: Actions; close: () => void; live: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [season, setSeason] = useState(1);
+  const [watching, setWatching] = useState<{ series: Series; first: Episode } | null>(null);
+  const sample = typeof title.id === "number";
+  // Staff previews show the card they already have. Signed-in viewers load the full record.
+  const { detail, status, retry } = useTitleDetail(live && typeof title.id === "string" ? title.id : null);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
+  const seasons = detail?.seasons ?? [];
+  const shownSeason = seasons.find((item) => item.number === season) ?? seasons[0];
+  const minutes = detail?.feature?.minutes;
+  const facts = detail && [detail.rating, ...detail.languages, minutes && `${minutes} min`].filter(Boolean).join(" · ");
+  const watch = (name: string, number: number, media: Playable, episodes: Episode[]) => {
+    if (!detail) return;
+    setWatching({
+      series: { name: detail.name, rating: detail.rating, descriptors: detail.descriptors, episodes },
+      first: { assetId: media.assetId, number, name, seconds: media.seconds },
+    });
+  };
+  const verb = (media: Playable) => (media.seconds > 0 ? "Resume" : "Play");
   return (
     <dialog className={s.detail} ref={dialog} aria-labelledby="sample-title" onClose={close}>
-      <button type="button" className={s.close} onClick={() => dialog.current?.close()}>
-        Close ×
+      <button type="button" className={s.close} aria-label="Close details" onClick={() => dialog.current?.close()}>
+        ×
       </button>
       <div className={s.summary}>
         <Art title={title} alt={title.artwork?.alt} />
@@ -194,29 +212,117 @@ function Details({ title, actions, close }: { title: Title; actions: Actions; cl
             {title.genre} · {title.format}
           </small>
           <h2 id="sample-title">{title.name}</h2>
-          {typeof title.id === "number" ? (
+          {sample ? (
             <p>18+ · Hindi · {title.minutes} min{title.format === "Series" ? " per episode" : ""}</p>
-          ) : <p>U</p>}
-          <p>{title.story}</p>
-          {typeof title.id === "number" && <p>Content advice · Mature themes</p>}
+          ) : detail ? (
+            <p>{facts}</p>
+          ) : !live ? (
+            <p>U</p>
+          ) : null}
+          <p>{detail?.story ?? title.story}</p>
+          {sample && <p>Content advice · Mature themes</p>}
+          {detail && (detail.advice || detail.descriptors.length > 0) && (
+            <p>Content advice · {[detail.advice, ...detail.descriptors].filter(Boolean).join(" · ")}</p>
+          )}
         </div>
       </div>
+      {live && !sample && status !== "ready" && (
+        <p role="status">
+          {status === "loading"
+            ? "Loading details…"
+            : status === "missing"
+              ? "This title is no longer available."
+              : "Details are unavailable. Please try again."}
+          {status === "failed" && (
+            <button type="button" onClick={retry}>
+              Try again
+            </button>
+          )}
+        </p>
+      )}
       <div className={s.actions}>
-        <Save title={title} actions={actions} />
-        {title.cast.map((actor) => (
+        {detail?.canPlay && detail.feature && (
           <button
             type="button"
-            key={actor}
+            className={s.primary}
             onClick={() => {
-              dialog.current?.close();
-              actions.search(actor);
+              const feature = detail.feature;
+              if (feature) watch(detail.name, 1, feature, [{ assetId: feature.assetId, number: 1, name: detail.name, seconds: feature.seconds }]);
             }}
           >
-            {actor}
+            ▶ {verb(detail.feature)}
           </button>
-        ))}
+        )}
+        {status !== "missing" && <Save title={title} actions={actions} />}
       </div>
-      {typeof title.id === "number" && title.format === "Series" && (
+      {(detail?.cast ?? title.cast).length > 0 && (
+        <div className={s.actions}>
+          <span className={s.label}>Cast</span>
+          {(detail?.cast ?? title.cast).map((actor) => (
+            <button
+              type="button"
+              key={actor}
+              onClick={() => {
+                dialog.current?.close();
+                actions.search(actor);
+              }}
+            >
+              {actor}
+            </button>
+          ))}
+        </div>
+      )}
+      {detail && !detail.canPlay && <p>Playback needs an active plan.</p>}
+      {shownSeason && (
+        <>
+          {seasons.length > 1 ? (
+            <label>
+              Season{" "}
+              <select value={shownSeason.number} onChange={(e) => setSeason(Number(e.target.value))}>
+                {seasons.map((item) => (
+                  <option key={item.number} value={item.number}>
+                    {item.number}
+                    {item.name ? ` · ${item.name}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <h3>Season {shownSeason.number}{shownSeason.name ? ` · ${shownSeason.name}` : ""}</h3>
+          )}
+          <ol className={s.episodes}>
+            {shownSeason.episodes.map((item) => {
+              const name = item.name ?? `Episode ${item.number}`;
+              const playable = shownSeason.episodes.flatMap((other) =>
+                other.media
+                  ? [{ assetId: other.media.assetId, number: other.number, name: other.name ?? `Episode ${other.number}`, seconds: other.media.seconds }]
+                  : [],
+              );
+              return (
+                <li key={item.number}>
+                  <div>
+                    <strong>
+                      {item.number}. {name}
+                    </strong>
+                    <small>{item.media?.minutes ? `${item.media.minutes} min` : item.media ? "" : "Not available yet"}</small>
+                    {item.synopsis && <p>{item.synopsis}</p>}
+                  </div>
+                  {detail?.canPlay && item.media && (
+                    <button
+                      type="button"
+                      aria-label={`${verb(item.media)} episode ${item.number}, ${name}`}
+                      onClick={() => item.media && watch(name, item.number, item.media, playable)}
+                    >
+                      ▶ {verb(item.media)}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </>
+      )}
+      {sample && title.format === "Series" && (
         <>
           <label>
             Season{" "}
@@ -244,7 +350,10 @@ function Details({ title, actions, close }: { title: Title; actions: Actions; cl
           </ol>
         </>
       )}
-      <p>Development preview · Playback and trailers are unavailable.</p>
+      {(sample || !live) && <p>Development preview · Playback and trailers are unavailable.</p>}
+      {watching && (
+        <DemoPlayer title={watching.series} first={watching.first} onClose={() => setWatching(null)} />
+      )}
     </dialog>
   );
 }
@@ -405,7 +514,7 @@ export default function Discovery({
           )}
         </div>
       )}
-      {title && known.some(item => item.id === title.id) && <Details title={title} actions={actions} close={() => open(null)} />}
+      {title && known.some(item => item.id === title.id) && <Details title={title} actions={actions} close={() => open(null)} live={live} />}
     </div>
     </Artworks>
   );
