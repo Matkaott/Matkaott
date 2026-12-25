@@ -122,7 +122,8 @@ export async function resolveSections(db: Db, layout: Section[], available: Titl
     const found = candidates(section);
     // Rankings and viewer activity have no catalogue source yet.
     if (!found) return development ? [section] : [];
-    const chosen = found.slice(0, section.limit);
+    // A ranked row shows ten at most, so send and announce no more than that.
+    const chosen = found.slice(0, section.layout === "Top 10" ? Math.min(section.limit, 10) : section.limit);
     if (section.source === "Coming soon") for (const { card } of chosen) upcoming.set(card.id, card);
     return chosen.length ? [{ ...section, items: chosen.map(({ card }) => card.id) }] : [];
   });

@@ -6,7 +6,7 @@ import sharp from "sharp";
 import { fixtureDb as db } from "../../packages/database/fixtures.mjs";
 import { staffSession, webServer } from "./test-server.mjs";
 
-test("a subscriber sees catalogue artwork in the hero and poster rows", { timeout: 90000 }, async (t) => {
+test("a subscriber sees catalogue artwork in the hero, poster, landscape and ranked rows", { timeout: 90000 }, async (t) => {
   const base = await webServer(t);
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -55,11 +55,29 @@ test("a subscriber sees catalogue artwork in the hero and poster rows", { timeou
     ids.push(id);
   }
 
+  // Nine more titles without artwork, so a ranked row has more than ten to choose from.
+  const all = [...ids];
+  for (let n = 3; n <= 11; n++) {
+    const { id } = await db.title.create({
+      data: {
+        name: `Extra ${n} ${word}`, format: "MOVIE", state: "PUBLISHED", rating: "U", indiaAvailable: true,
+        rights: { create: { territory: "IN", startsAt: new Date(0) } },
+        assets: { create: { state: "READY" } },
+      },
+    });
+    ids.push(id);
+    all.push(id);
+  }
+  const picks = all.slice(0, 2);
+
   const { sections: original } = await admin("home");
-  const row = (name, layout) => ({
-    name, layout, source: "Manual", limit: 10, visible: true, filter: ids.join(","),
+  const row = (name, layout, titles = picks) => ({
+    name, layout, source: "Manual", limit: 100, visible: true, filter: titles.join(","),
   });
-  await publish([row("Spotlight", "Hero carousel"), row("Posters", "Portrait")]);
+  await publish([
+    row("Spotlight", "Hero carousel"), row("Posters", "Portrait"),
+    row("Wide", "Landscape"), row("Ranked", "Top 10", all),
+  ]);
 
   const token = randomBytes(32).toString("base64url");
   const future = new Date(Date.now() + 3600000);
@@ -99,13 +117,39 @@ test("a subscriber sees catalogue artwork in the hero and poster rows", { timeou
   await page.keyboard.press("Space");
   await hero.getByRole("heading", { name: names[0] }).waitFor();
 
-  const card = page.getByRole("button", { name: new RegExp(`^${names[0]}`) });
+  const shelf = (heading) => page.locator("section").filter({ has: page.getByRole("heading", { name: heading }) });
+  const card = shelf("Posters").getByRole("button", { name: new RegExp(`^${names[0]}`) });
+  const wide = shelf("Wide").getByRole("button", { name: new RegExp(`^${names[0]}`) });
+  // Rank numbers are read as ranks, and the row stops at ten.
+  const ranked = shelf("Ranked").getByRole("button");
+  assert.equal(await ranked.count(), 10);
+  await shelf("Ranked").getByRole("button", { name: new RegExp(`^Rank 1\\s*${names[0]}`) }).waitFor();
+  const last = shelf("Ranked").getByRole("button", { name: /^Rank 10/ });
   for (const width of [320, 390, 768, 1366]) {
     await page.setViewportSize({ width, height: 800 });
     await card.scrollIntoViewIfNeeded();
     const poster = await loaded(card.locator("img"));
     assert.match(poster.path, /\/poster$/);
     assert.ok(Math.abs(poster.ratio - 2 / 3) < 0.02, `poster ratio at ${width}: ${poster.ratio}`);
+    await wide.scrollIntoViewIfNeeded();
+    const landscape = await loaded(wide.locator("img"));
+    assert.match(landscape.path, /\/landscape$/);
+    assert.ok(Math.abs(landscape.ratio - 16 / 9) < 0.03, `landscape ratio at ${width}: ${landscape.ratio}`);
+    // Tabbing along a rail brings each card into view, rank included.
+    await ranked.first().focus();
+    for (let n = 1; n < 10; n++) await page.keyboard.press("Tab");
+    assert.equal(await last.evaluate((node) => node === document.activeElement), true);
+    // The focused card is whole: inside its rail and clear of the phone's bottom bar.
+    const hidden = await last.evaluate((node) => {
+      const card = node.getBoundingClientRect();
+      const rail = node.parentElement.getBoundingClientRect();
+      const bar = document.querySelector("nav[aria-label=Discovery]").getBoundingClientRect();
+      const floor = bar.top > innerHeight / 2 ? bar.top : innerHeight;
+      return { right: card.right - rail.right, left: rail.left - card.left, bottom: card.bottom - floor };
+    });
+    assert.ok(Object.values(hidden).every((px) => px <= 1), `focused card at ${width}: ${JSON.stringify(hidden)}`);
+    if (process.env.MATKA_SCREENSHOTS)
+      await page.screenshot({ path: `${process.env.MATKA_SCREENSHOTS}/ranked-${width}.png` });
     assert.equal((await loaded(heroImage)).path.endsWith(width <= 700 ? "/hero_mobile" : "/landscape"), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px`);
     if (process.env.MATKA_SCREENSHOTS)

@@ -59,10 +59,25 @@ function Save({ title, actions }: { title: Title; actions: Actions }) {
 }
 function Card({ title, open, rank, kind }: { title: Title; open: Actions["open"]; rank?: number; kind?: ArtworkKind }) {
   return (
-    <button type="button" className={s.card} onClick={() => open(title)}>
+    <button
+      type="button"
+      className={s.card}
+      onClick={() => open(title)}
+      // Tabbing can leave a card half outside its rail. A pointer must not move it mid-click.
+      // Returning to the window repeats focus without a previous element, and must not scroll.
+      onFocus={({ currentTarget: card, relatedTarget }) => {
+        if (relatedTarget && card.matches(":focus-visible"))
+          card.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }}
+    >
       <span className={s.cover}>
         <Art title={title} kind={kind} />
-        {rank && <b>{rank}</b>}
+        {rank && (
+          <b>
+            <span className={s.spoken}>Rank </span>
+            {rank}
+          </b>
+        )}
       </span>
       <strong>{title.name}</strong>
       <small>
@@ -141,7 +156,7 @@ function Shelf({ section, titles, actions }: { section: Section; titles: Title[]
                 {label}
               </button>
             ))
-          : titles.map((title, i) => (
+          : titles.slice(0, layout === "Top 10" ? 10 : titles.length).map((title, i) => (
               <Card
                 key={title.id}
                 title={title}

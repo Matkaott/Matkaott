@@ -179,6 +179,8 @@ img.art {
   min-width: 0;
 }
 .rail button.card {
+  /* Room for the focus ring, which the rail would otherwise clip. */
+  scroll-margin-inline: 6px;
   flex: 0 0 clamp(132px, 16cqw, 224px);
 }
 .cover {
@@ -187,6 +189,15 @@ img.art {
   overflow: hidden;
   border-radius: 12px;
   margin-bottom: 10px;
+}
+/* Read by screen readers, not shown. */
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .cover b {
   position: absolute;
@@ -312,6 +323,9 @@ img.art {
     background: #17120ff7;
     border-top: 1px solid #413629;
     padding: 7px 0 calc(7px + env(safe-area-inset-bottom));
+  }
+  .discovery[data-preview="false"] .header ~ * :is(button, input, select, summary) {
+    scroll-margin-bottom: calc(76px + env(safe-area-inset-bottom));
   }
   .discovery[data-preview="false"] .header ~ :last-child {
     margin-bottom: 80px;

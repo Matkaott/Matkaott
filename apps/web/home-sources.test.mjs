@@ -81,6 +81,8 @@ test("published homepage rows are filled from catalogue sources", async (t) => {
     const { rows } = await home([row("New releases")]);
     assert.deepEqual(own(rows[0]).slice(0, 2), [`Released last ${word}`, `Released first ${word}`]);
     assert.deepEqual(own((await home([row("New releases", { limit: 1 })])).rows[0]), [`Released last ${word}`]);
+    for (let n = 1; n <= 10; n++) await add(`Filler ${n}`);
+    assert.equal((await home([row("New releases", { layout: "Top 10" })])).rows[0].length, 10);
   });
 
   await t.test("recent episode rows hold series with watchable episodes, newest episode first", async () => {
