@@ -228,6 +228,23 @@ test("staff workspace protects home revisions, permissions and subscriber operat
     const row = await fixtureDb.account.findUniqueOrThrow({ where: { id: person.id } });
     assert.equal(!!row.suspendedAt, op === "suspend");
   }
+  const found = async (status) =>
+    (await (await call(`subscribers?q=${person.id}&status=${status}`)).json()).items.length;
+  assert.equal(await found("Complimentary"), 1);
+  assert.equal(await found("Paid"), 0);
+  assert.equal(await found("Inactive"), 0);
+  assert.equal((await call("subscribers?status=Other")).status, 400);
+
+  // The overview returns only the blocks each account may see.
+  assert.equal((await call("overview", undefined, "")).status, 403);
+  const full = await call("overview");
+  assert.equal(full.headers.get("cache-control"), "no-store");
+  const overview = await full.json();
+  assert.ok(overview.accounts.complimentary >= 1);
+  assert.ok(overview.money && overview.catalogue && overview.activity);
+  const limited = await (await call("overview", undefined, content.cookie)).json();
+  assert.ok(limited.catalogue);
+  for (const hidden of ["accounts", "money", "activity"]) assert.equal(limited[hidden], undefined);
   assert.ok(
     (await fixtureDb.staffAuditRecord.count({ where: { actorStaffId: staffId, resourceId: person.id } })) >=
       3,

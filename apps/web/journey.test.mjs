@@ -331,6 +331,8 @@ test("subscriber journey survives refresh, failure and retry, then clears expire
     const button = name => page.getByRole("button", { name, exact: true });
     await page.goto(`${base}/admin/workspace#catalogue.read`);
     await page.getByText(title.name, { exact: true }).click();
+    // The chosen tab is kept in the address, so it survives the reload below.
+    await page.getByRole("tab", { name: "Video and captions" }).click();
     const choose = () => page.getByLabel("Local video").setInputFiles("media/1-180.webm");
     await choose();
     await button("Start upload").click();
@@ -357,7 +359,7 @@ test("subscriber journey survives refresh, failure and retry, then clears expire
     await page.waitForFunction(() => document.querySelector("video")?.videoHeight === 180);
     await button("Close preview").click();
     await t.test("publish requires a saved revision", async () => {
-      await button("Homepage").click();
+      await page.getByRole("link", { name: "Homepage", exact: true }).click();
       const publish = button("Publish saved revision");
       const heading = page.getByLabel("Heading", { exact: true }).first();
       const original = await heading.inputValue();

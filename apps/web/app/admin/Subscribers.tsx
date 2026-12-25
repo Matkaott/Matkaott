@@ -1,6 +1,9 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { admin } from "./client";
+import { Icon, india, Modal, PageHeader, Status } from "./ui/kit";
+import { usePanel } from "./ui/Shell";
+
 type Account = {
   id: string;
   name: string | null;
@@ -11,137 +14,219 @@ type Account = {
   suspended: boolean;
   devices?: { id: string; deviceLabel: string; createdAt: string }[];
 };
-const date = (d: string | null) => (d ? new Date(d).toLocaleString() : "No active access");
-export default function Subscribers({ permissions }: { permissions: string[] }) {
-  const [items, set] = useState<Account[]>([]);
+const statuses = ["Paid", "Complimentary", "Inactive", "Suspended"];
+const date = (d: string | null) => (d ? india(d) : "No active access");
+
+export default function Subscribers() {
+  const { can, ask, notify } = usePanel();
+  const [items, set] = useState<Account[]>();
   const [query, search] = useState("");
   const [filter, choose] = useState("");
-  const [id, select] = useState("");
+  const [selected, select] = useState<Account>();
   const [message, say] = useState("");
-  const [busy, wait] = useState(false);
-  const [days, count] = useState(7);
-  const [key, requestKey] = useState("");
-  const can = (name: string) => permissions.includes(`subscriber.${name}`);
-  const load = useCallback(
-    (q: string) =>
-      admin<{ items: Account[] }>(`subscribers?q=${encodeURIComponent(q)}`)
-        .then((data) => set(data.items))
-        .catch((err) => say(err.message)),
-    [],
-  );
+
+  const load = useCallback(async (q: string, status: string) => {
+    const params = new URLSearchParams({ q });
+    if (status) params.set("status", status);
+    try {
+      const data = await admin<{ items: Account[] }>(`subscribers?${params}`);
+      set(data.items);
+      say("");
+    } catch (err) {
+      say((err as Error).message);
+    }
+  }, []);
   useEffect(() => {
     const q = sessionStorage.getItem("support-query") ?? "";
+    const status =
+      new URLSearchParams(location.search).get("status") ?? sessionStorage.getItem("support-filter") ?? "";
     search(q);
-    choose(sessionStorage.getItem("support-filter") ?? "");
-    void load(q);
+    choose(status);
+    void load(q, status);
   }, [load]);
-  const row = items.find((r) => r.id === id);
-  const op = row?.through ? "extend" : "grant";
-  const future = new Date(
-    (row?.through ? Date.parse(row.through) : Date.now()) + days * 86400000,
-  ).toLocaleString();
+
   return (
-    <div className="stack">
-      <p role="status">{message}</p>
-      {row ? (
-        <form
-          className="panel"
-          key={id}
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const action = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
-            if (!action || busy) return;
-            const form = new FormData(e.currentTarget);
-            if (
-              !confirm(
-                action === op
-                  ? `Change access from ${date(row.through)} to ${future}?`
-                  : `Confirm ${action} for ${row.phone}?`,
-              )
-            )
-              return;
-            wait(true);
-            try {
-              await admin("subscribers", {
-                action,
-                accountId: row.id,
-                reason: form.get("reason"),
-                ...(action === "edit"
-                  ? { name: form.get("name") }
-                  : action === "revoke"
-                    ? { deviceId: form.get("deviceId") }
-                    : action === op
-                      ? { days, requestKey: key }
-                      : {}),
-              });
-              select("");
-              say("Account updated.");
-              await load(query);
-            } catch (err) {
-              say((err as Error).message);
-            } finally {
-              wait(false);
-            }
+    <>
+      <PageHeader title="Subscribers" description="Find an account to check its access or help with it." />
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          sessionStorage.setItem("support-query", query);
+          void load(query, filter);
+        }}
+      >
+        <input
+          className="grow"
+          type="search"
+          aria-label="Search by name, account ID or last four digits"
+          placeholder="Name, account ID or last four digits"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+        <select
+          style={{ width: "auto" }}
+          aria-label="Filter results"
+          value={filter}
+          onChange={(e) => {
+            choose(e.target.value);
+            sessionStorage.setItem("support-filter", e.target.value);
+            history.replaceState(null, "", location.pathname);
+            void load(query, e.target.value);
           }}
         >
-          <div className="bar">
-            <h2>{row.name || row.phone}</h2>
-            <button type="button" onClick={() => select("")}>
-              Back to results
-            </button>
-          </div>
-          <p>
-            {row.status} · {date(row.through)} ·{" "}
-            {row.renewing ? "Renews automatically" : "No automatic renewal"}
+          <option value="">All accounts</option>
+          {statuses.map((v) => (
+            <option key={v}>{v}</option>
+          ))}
+        </select>
+        <button type="submit">Search</button>
+      </form>
+      {message && <p role="alert">{message}</p>}
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Subscriber</th>
+              <th>Status</th>
+              <th className="optional">Access until</th>
+              <th className="optional">Renewal</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {items?.map((r) => (
+              <tr key={r.id}>
+                <td>
+                  <strong>{r.name || "Subscriber"}</strong>
+                  <div>
+                    <small>{r.phone}</small>
+                  </div>
+                </td>
+                <td>
+                  <Status value={r.suspended ? "Suspended" : r.status} />
+                </td>
+                <td className="optional">{date(r.through)}</td>
+                <td className="optional">{r.renewing ? "Automatic" : "None"}</td>
+                <td className="num">
+                  <button type="button" onClick={() => select(r)}>
+                    Details
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!items?.length && (
+          <p className="empty" role="status">
+            {items ? "No accounts match." : "Loading accounts…"}
           </p>
-          <label>
-            Reason for action
-            <input
-              name="reason"
-              required
-              minLength={3}
-              maxLength={180}
-              placeholder="Do not include personal or viewing details"
-            />
-          </label>
-          <div className="bar">
-            {can("edit") && (
-              <>
-                <label>
-                  Support name
-                  <input name="name" defaultValue={row.name ?? ""} maxLength={80} />
-                </label>
-                <button type="submit" disabled={busy} value="edit">
-                  Save name
-                </button>
-              </>
-            )}
-            {can("suspend") && (
-              <button type="submit" disabled={busy} value={row.suspended ? "reactivate" : "suspend"}>
-                {row.suspended ? "Reactivate" : "Suspend"}
-              </button>
-            )}
-          </div>
-          {can("sessions") && !!row.devices?.length && (
-            <div className="bar">
-              <label>
-                Device
-                <select name="deviceId">
-                  {row.devices.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.deviceLabel} · {date(d.createdAt)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button type="submit" disabled={busy} value="revoke">
-                End session
-              </button>
-            </div>
-          )}
-          {can(op) &&
-            (row.renewing ? (
-              <p role="alert">Resolve automatic renewal before adjusting access.</p>
+        )}
+      </div>
+      {items?.length === 50 && <small>Showing the 50 newest matches. Search to narrow them.</small>}
+      {selected && (
+        <Details
+          key={selected.id}
+          row={selected}
+          can={(name) => can(`subscriber.${name}`)}
+          ask={ask}
+          onClose={() => select(undefined)}
+          onDone={async () => {
+            select(undefined);
+            notify("Account updated.");
+            await load(query, filter);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function Details({
+  row,
+  can,
+  ask,
+  onClose,
+  onDone,
+}: {
+  row: Account;
+  can: (name: string) => boolean;
+  ask: ReturnType<typeof usePanel>["ask"];
+  onClose: () => void;
+  onDone: () => Promise<void>;
+}) {
+  const [error, fail] = useState("");
+  const [busy, wait] = useState(false);
+  const [days, count] = useState(7);
+  // One key for each opening, so a repeated submit cannot add the days twice.
+  const [requestKey] = useState(() => crypto.randomUUID());
+  const op = row.through ? "extend" : "grant";
+  const future = india(new Date((row.through ? Date.parse(row.through) : Date.now()) + days * 86400000));
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const action = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+    if (!action || busy) return;
+    const form = new FormData(e.currentTarget);
+    const yes = await ask({
+      title: action === op ? "Change access?" : `Confirm ${action} for ${row.phone}?`,
+      body: action === op ? `From ${date(row.through)} to ${future}.` : undefined,
+      confirm: "Confirm",
+      danger: action === "suspend" || action === "revoke",
+    });
+    if (!yes) return;
+    wait(true);
+    try {
+      await admin("subscribers", {
+        action,
+        accountId: row.id,
+        reason: form.get("reason"),
+        ...(action === "edit"
+          ? { name: form.get("name") }
+          : action === "revoke"
+            ? { deviceId: form.get("deviceId") }
+            : action === op
+              ? { days, requestKey }
+              : {}),
+      });
+      await onDone();
+    } catch (err) {
+      fail((err as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+
+  return (
+    <Modal label={row.name || row.phone} drawer onClose={onClose}>
+      <form className="stack" onSubmit={submit}>
+        <div className="row">
+          <h2>{row.name || row.phone}</h2>
+          <button type="button" className="quiet icon push" aria-label="Back to results" onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        </div>
+        <p className="row">
+          <Status value={row.suspended ? "Suspended" : row.status} />
+          <span>{date(row.through)}</span>
+          <small>{row.renewing ? "Renews automatically" : "No automatic renewal"}</small>
+        </p>
+        <label>
+          Reason for action
+          <input
+            name="reason"
+            required
+            minLength={3}
+            maxLength={180}
+            placeholder="Do not include personal or viewing details"
+          />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        {can(op) && (
+          <fieldset className="stack">
+            <legend>Access</legend>
+            {row.renewing ? (
+              <p className="note">Resolve automatic renewal before adjusting access.</p>
             ) : (
               <>
                 <label>
@@ -159,69 +244,53 @@ export default function Subscribers({ permissions }: { permissions: string[] }) 
                   {op === "extend" ? "Extend access" : "Grant complimentary access"}
                 </button>
               </>
-            ))}
-        </form>
-      ) : (
-        <>
-          <form
-            className="panel"
-            onSubmit={(e) => {
-              e.preventDefault();
-              say("");
-              sessionStorage.setItem("support-query", query);
-              void load(query);
-            }}
-          >
-            <div className="fields">
-              <label>
-                Search by name, account ID or last four digits
-                <input type="search" value={query} onChange={(e) => search(e.target.value)} />
-              </label>
-              <label>
-                Filter results
-                <select
-                  value={filter}
-                  onChange={(e) => {
-                    choose(e.target.value);
-                    sessionStorage.setItem("support-filter", e.target.value);
-                  }}
-                >
-                  <option value="">All accounts</option>
-                  {["Paid", "Complimentary", "Inactive", "Suspended"].map((v) => (
-                    <option key={v}>{v}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <button type="submit" className="primary">
-              Search
+            )}
+          </fieldset>
+        )}
+        {can("edit") && (
+          <fieldset className="row end">
+            <legend>Details</legend>
+            <label className="grow">
+              Support name
+              <input name="name" defaultValue={row.name ?? ""} maxLength={80} />
+            </label>
+            <button type="submit" disabled={busy} value="edit">
+              Save name
             </button>
-          </form>
-          <p className="hint">Showing up to 50 recent matches</p>
-          {items
-            .filter((r) => !filter || (filter === "Suspended" ? r.suspended : r.status === filter))
-            .map((r) => (
-              <section className="panel" key={r.id}>
-                <div className="bar">
-                  <strong>
-                    {r.name || "Subscriber"} · {r.phone}
-                  </strong>
-                  <span>{r.suspended ? "Suspended" : r.status}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      requestKey(crypto.randomUUID());
-                      select(r.id);
-                      say("");
-                    }}
-                  >
-                    Details
-                  </button>
-                </div>
-              </section>
-            ))}
-        </>
-      )}
-    </div>
+          </fieldset>
+        )}
+        {can("sessions") && !!row.devices?.length && (
+          <fieldset className="row end">
+            <legend>Devices</legend>
+            <label className="grow">
+              Device
+              <select name="deviceId">
+                {row.devices.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.deviceLabel} · {india(d.createdAt)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="submit" disabled={busy} value="revoke">
+              End session
+            </button>
+          </fieldset>
+        )}
+        {can("suspend") && (
+          <fieldset>
+            <legend>Account</legend>
+            <button
+              type="submit"
+              className={row.suspended ? undefined : "danger"}
+              disabled={busy}
+              value={row.suspended ? "reactivate" : "suspend"}
+            >
+              {row.suspended ? "Reactivate" : "Suspend"}
+            </button>
+          </fieldset>
+        )}
+      </form>
+    </Modal>
   );
 }

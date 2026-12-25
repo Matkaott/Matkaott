@@ -38,6 +38,14 @@ export async function GET(request: Request) {
       skip: offset,
       take: limit + 1,
       include: {
+        artworks: {
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: {
+            id: true,
+            crops: { where: { kind: "POSTER" }, select: { id: true } },
+          },
+        },
         _count: {
           select: {
             seasons: true,
@@ -49,7 +57,12 @@ export async function GET(request: Request) {
       },
     });
     return response({
-      items: rows.slice(0, limit).map((row) => ({ ...row, _count: row._count })),
+      items: rows.slice(0, limit).map(({ artworks, ...row }) => ({
+        ...row,
+        posterUrl: artworks[0]?.crops.length
+          ? `/api/v1/admin/library/artwork/${artworks[0].id}/poster`
+          : null,
+      })),
       page: {
         limit,
         offset,
@@ -77,7 +90,10 @@ export async function POST(request: Request) {
         },
       });
       await recordCreation(tx, permission.staffId, id);
-      return tx.title.findUniqueOrThrow({ where: { id }, include: titleInclude() });
+      return tx.title.findUniqueOrThrow({
+        where: { id },
+        include: titleInclude(),
+      });
     });
     return response(titleSummary(title), 201);
   } catch {

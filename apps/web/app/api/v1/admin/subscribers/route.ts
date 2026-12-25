@@ -1,14 +1,23 @@
 import { z } from "zod";
-import { authorize } from "../staff";
-import { apiError } from "../../errors";
 import { paidThrough } from "../../commerce";
+import { apiError } from "../../errors";
+import { authorize } from "../staff";
 
+const statuses = z.enum(["Paid", "Complimentary", "Inactive", "Suspended"]).optional();
 const reason = z.string().trim().min(3).max(180);
 const common = { accountId: z.uuid(), reason };
 const change = z.discriminatedUnion("action", [
-  z.strictObject({ ...common, action: z.literal("edit"), name: z.string().trim().min(1).max(80) }),
+  z.strictObject({
+    ...common,
+    action: z.literal("edit"),
+    name: z.string().trim().min(1).max(80),
+  }),
   z.strictObject({ ...common, action: z.enum(["suspend", "reactivate"]) }),
-  z.strictObject({ ...common, action: z.literal("revoke"), deviceId: z.uuid() }),
+  z.strictObject({
+    ...common,
+    action: z.literal("revoke"),
+    deviceId: z.uuid(),
+  }),
   z.strictObject({
     ...common,
     action: z.enum(["grant", "extend"]),
@@ -29,17 +38,35 @@ const denied = () => apiError({ code: "FORBIDDEN" });
 export async function GET(request: Request) {
   const auth = await authorize(request, "subscriber.read", "subscriber.search");
   if (auth instanceof Response) return auth;
-  const q = new URL(request.url).searchParams.get("q")?.trim() ?? "";
-  if (q.length > 80) return apiError({ code: "INVALID_REQUEST" });
+  const params = new URL(request.url).searchParams;
+  const q = params.get("q")?.trim() ?? "";
+  const status = statuses.safeParse(params.get("status") ?? undefined);
+  if (q.length > 80 || !status.success) return apiError({ code: "INVALID_REQUEST" });
   const now = new Date();
+  // Filtered in the query, so matches beyond the newest 50 accounts are found too.
+  const current = { startsAt: { lte: now }, endsAt: { gt: now } };
+  const paid = {
+    grants: { some: { ...current, reason: "PURCHASE" as const } },
+  };
+  const byStatus = {
+    Paid: paid,
+    Complimentary: { grants: { some: current }, NOT: paid },
+    Inactive: { grants: { none: current } },
+    Suspended: { suspendedAt: { not: null } },
+  };
   const rows = await auth.db.account.findMany({
-    where: !q
-      ? {}
-      : z.uuid().safeParse(q).success
-        ? { id: q }
-        : /^\d{4}$/.test(q)
-          ? { phone: { endsWith: q } }
-          : { supportName: { contains: q, mode: "insensitive" } },
+    where: {
+      AND: [
+        !q
+          ? {}
+          : z.uuid().safeParse(q).success
+            ? { id: q }
+            : /^\d{4}$/.test(q)
+              ? { phone: { endsWith: q } }
+              : { supportName: { contains: q, mode: "insensitive" } },
+        status.data ? byStatus[status.data] : {},
+      ],
+    },
     orderBy: { createdAt: "desc" },
     take: 50,
     select: {
@@ -101,11 +128,16 @@ export async function POST(request: Request) {
       reason,
     };
     async function conflict(message: string) {
-      await tx.staffAuditRecord.create({ data: { ...audit, outcome: "DENIED", metadata: { message } } });
+      await tx.staffAuditRecord.create({
+        data: { ...audit, outcome: "DENIED", metadata: { message } },
+      });
       return Response.json({ message }, { status: 409 });
     }
     if (input.action === "edit") {
-      await tx.account.update({ where: { id: accountId }, data: { supportName: input.name } });
+      await tx.account.update({
+        where: { id: accountId },
+        data: { supportName: input.name },
+      });
     } else if (input.action === "revoke") {
       const removed = await tx.deviceSession.updateMany({
         where: { id: input.deviceId, accountId, revokedAt: null },
@@ -119,14 +151,22 @@ export async function POST(request: Request) {
       if ((input.action === "extend") !== !!before)
         return conflict("Access changed. Refresh and review the account.");
       if (
-        (await tx.subscription.findFirst({ where: { accountId, status: "ACTIVE" } })) ||
+        (await tx.subscription.findFirst({
+          where: { accountId, status: "ACTIVE" },
+        })) ||
         (await tx.order.findFirst({ where: { accountId, status: "PENDING" } }))
       )
         return conflict("Resolve renewal or pending payment first.");
       const startsAt = before ?? now;
       after = new Date(startsAt.getTime() + input.days * 86400000);
       await tx.accessGrant.create({
-        data: { accountId, startsAt, endsAt: after, reason: "MANUAL", sourceKey },
+        data: {
+          accountId,
+          startsAt,
+          endsAt: after,
+          reason: "MANUAL",
+          sourceKey,
+        },
       });
     } else {
       await tx.account.update({

@@ -2,7 +2,8 @@
 
 import { type ReadinessItem, readinessItems, type TitleAction } from "@matka/contracts/v1";
 import { useState } from "react";
-import styles from "./Library.module.css";
+import { india, Status } from "./ui/kit";
+import { usePanel } from "./ui/Shell";
 
 export type PublicationTitle = {
   id: string;
@@ -85,33 +86,23 @@ const steps: Array<{
   },
 ];
 
-const indiaTime = (value: string) => new Date(value).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
-
 const describe = (entry: PublicationTitle["history"][number]) =>
-  [
-    entry.action,
-    entry.editor,
-    `${indiaTime(entry.createdAt)} IST`,
-    entry.note,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  [entry.action, entry.editor, india(entry.createdAt), entry.note].filter(Boolean).join(" · ");
 
 export default function Publication({
   title,
   canEdit,
   canPublish,
   dirty,
-  onMessage,
   onReload,
 }: {
   title: PublicationTitle;
   canEdit: boolean;
   canPublish: boolean;
   dirty: boolean;
-  onMessage: (message: string) => void;
   onReload: () => Promise<void>;
 }) {
+  const { notify: onMessage } = usePanel();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [release, setRelease] = useState("");
@@ -163,45 +154,45 @@ export default function Publication({
   }
 
   return (
-    <section className={styles.detailBlock} aria-labelledby="publication-heading">
+    <section className="panel" aria-labelledby="publication-heading">
       <h2 id="publication-heading">Publication</h2>
-      <p>
-        {title.state} · revision {title.revision}
+      <p className="row">
+        <Status value={title.state} />
+        <span className="hint">Revision {title.revision}</span>
       </p>
-      {title.publishAt && <p>Releases {indiaTime(title.publishAt)} IST</p>}
-      {latest && <p>Last change · {describe(latest)}</p>}
-      <ul>
+      {title.publishAt && <p>Releases {india(title.publishAt)}</p>}
+      <ul className="readiness">
         {readinessItems.map((item) => (
-          <li key={item}>
+          <li key={item} className={title.missing.includes(item) ? "missing" : undefined}>
             {requirement[item]}: {title.missing.includes(item) ? <strong>missing</strong> : "ready"}
           </li>
         ))}
       </ul>
       {available.length > 0 && (
         <>
-          <div className={styles.inlineForm}>
-            <input
-              aria-label="Publication note"
-              placeholder="Note (optional)"
-              maxLength={240}
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-            />
-          </div>
+          <input
+            aria-label="Publication note"
+            placeholder="Note (optional)"
+            maxLength={240}
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+          />
           {available.some((step) => step.action === "schedule") && (
-            <div className={styles.inlineForm}>
-              <label>
-                Release time · India time (IST)
-                <input type="datetime-local" value={release} onChange={(event) => setRelease(event.target.value)} />
-              </label>
-            </div>
+            <label>
+              Release time · India time (IST)
+              <input
+                type="datetime-local"
+                value={release}
+                onChange={(event) => setRelease(event.target.value)}
+              />
+            </label>
           )}
-          <div className={styles.steps}>
+          <div className="row">
             {available.map((step) => (
               <button
                 key={step.action}
                 type="button"
-                className={step.action === "publish" ? styles.primary : styles.secondary}
+                className={step.action === "publish" ? "primary" : undefined}
                 disabled={busy || dirty || blocked(step)}
                 onClick={() => void run(step)}
               >
@@ -212,13 +203,16 @@ export default function Publication({
           {dirty && <small>Update the metadata before continuing.</small>}
         </>
       )}
+      {latest && <small>Last change · {describe(latest)}</small>}
       {earlier.length > 0 && (
         <details>
           <summary>Earlier revisions</summary>
-          <ul>
+          <ul className="list">
             {earlier.map((entry) => (
               <li key={entry.revision}>
-                {entry.revision} · {describe(entry)}
+                <small>
+                  {entry.revision} · {describe(entry)}
+                </small>
               </li>
             ))}
           </ul>

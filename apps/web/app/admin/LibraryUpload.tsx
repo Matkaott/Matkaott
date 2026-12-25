@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import styles from "./LibraryUpload.module.css";
 
 type Phase = "Idle" | "Uploading" | "Paused" | "Upload failed" | "Encoding" | "Ready";
 
@@ -69,7 +68,7 @@ export default function LibraryUpload({ assetId }: { assetId: string }) {
   }
 
   return (
-    <fieldset className={styles.upload}>
+    <fieldset className="stack">
       <legend>Simulated upload</legend>
       <small>Video stays on this device. Select the same file after reload to resume in this tab.</small>
       <label>
@@ -86,7 +85,7 @@ export default function LibraryUpload({ assetId }: { assetId: string }) {
         <span>{phase}</span> · {progress}%
       </div>
       <progress aria-label="Upload progress" value={progress} max="100" />
-      <div className={styles.actions}>
+      <div className="row">
         {phase === "Uploading" ? (
           <>
             <button type="button" onClick={() => setPhase("Paused")}>

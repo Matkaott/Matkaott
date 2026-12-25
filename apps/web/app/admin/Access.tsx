@@ -1,10 +1,19 @@
 "use client";
-import { useCallback, useState, useEffect } from "react";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { admin } from "./client";
+import { Icon, PageHeader } from "./ui/kit";
+import { usePanel } from "./ui/Shell";
+
+type Permission = { id: string; key: string };
 type Data = {
   self: string;
-  permissions: { id: string; key: string }[];
-  roles: { id: string; key: string; name: string; permissions: { permissionId: string }[] }[];
+  permissions: Permission[];
+  roles: {
+    id: string;
+    key: string;
+    name: string;
+    permissions: { permissionId: string }[];
+  }[];
   staff: {
     id: string;
     displayName: string;
@@ -13,8 +22,39 @@ type Data = {
     sessions: { id: string }[];
   }[];
 };
+
+const names: Record<string, string> = {
+  "catalogue.read": "View the library",
+  "catalogue.write": "Edit titles",
+  "publish.write": "Approve and publish titles",
+  "media.upload": "Upload video",
+  "homepage.edit": "Edit the homepage",
+  "homepage.publish": "Publish the homepage",
+  "plans.manage": "Manage plans",
+  "commerce.read": "View revenue and payments",
+  "commerce.refund": "Issue refunds",
+  "subscriber.read": "Look up subscribers",
+  "subscriber.edit": "Edit subscriber names",
+  "subscriber.suspend": "Suspend and reactivate",
+  "subscriber.sessions": "End subscriber devices",
+  "subscriber.grant": "Grant complimentary access",
+  "subscriber.extend": "Extend access",
+  "audit.read": "View staff activity",
+  "staff.roles.manage": "Manage staff access",
+};
+const groups: Array<[string, (key: string) => boolean]> = [
+  ["Content", (key) => /^(catalogue|publish|media|homepage)\./.test(key)],
+  ["Business", (key) => /^(plans|commerce)\./.test(key)],
+  ["Subscribers", (key) => key.startsWith("subscriber.")],
+  ["Administration", (key) => /^(staff|audit)\./.test(key)],
+];
+const label = (key: string) => names[key] ?? key;
+
 export default function Access() {
+  const { ask, notify } = usePanel();
   const [data, set] = useState<Data>();
+  const [view, show] = useState<"staff" | "roles">("staff");
+  // Empty means nothing is open, and "new" is a role that does not exist yet.
   const [id, select] = useState("");
   const [msg, say] = useState("");
   const [q, search] = useState("");
@@ -28,141 +68,238 @@ export default function Access() {
   useEffect(() => {
     void load();
   }, [load]);
-  if (!data) return <p role="status">{msg || "Loading roles…"}</p>;
-  const role = data.roles.find((r) => r.id === id);
-  const person = data.staff.find((p) => p.id === id);
+  if (!data)
+    return (
+      <>
+        <PageHeader title="Staff access" />
+        <p role="status">{msg || "Loading roles…"}</p>
+      </>
+    );
+
+  const person = view === "staff" ? data.staff.find((p) => p.id === id) : undefined;
+  const role = view === "roles" ? data.roles.find((r) => r.id === id) : undefined;
+  const editing = person || role || (view === "roles" && id === "new");
   const assigned = person?.roleGrants.map((g) => g.roleId) ?? [];
-  const effective = [
-    ...(person?.permissionGrants ?? []),
-    ...data.roles.filter((r) => assigned.includes(r.id)).flatMap((r) => r.permissions),
-  ];
-  const names = (ids: { permissionId: string }[]) =>
-    data.permissions
-      .filter((p) => ids.some((item) => item.permissionId === p.id))
-      .map((p) => p.key)
-      .join(", ");
-  return (
-    <div className="stack">
-      <div className="bar">
-        <h2>Roles</h2>
-        <button type="button" onClick={() => select("")}>
-          New role
-        </button>
-      </div>
-      <div className="bar">
-        {data.roles.map((r) => (
-          <button type="button" key={r.id} onClick={() => select(r.id)}>
-            {r.name}
-          </button>
-        ))}
-      </div>
-      <p role="status">{msg}</p>
-      <form
-        className="panel"
-        key={id}
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const form = new FormData(e.currentTarget);
-          const operation =
-            (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ?? (person ? "assign" : "role");
-          if (
-            !confirm(
-              operation === "revoke"
-                ? "Sign this staff member out everywhere?"
-                : "Apply these changes and end affected sessions?",
-            )
-          )
-            return;
-          try {
-            await admin("roles", {
-              operation,
-              id: id || undefined,
-              name: person ? undefined : form.get("name"),
-              choices: form.getAll("choices"),
-              reason: form.get("reason"),
-            });
-            await load();
-            select("");
-            say("Access updated.");
-          } catch (err) {
-            say((err as Error).message);
+  const effective = new Set(
+    [
+      ...(person?.permissionGrants ?? []),
+      ...data.roles.filter((r) => assigned.includes(r.id)).flatMap((r) => r.permissions),
+    ].map((g) => g.permissionId),
+  );
+  const effectiveNames = data.permissions.filter((p) => effective.has(p.id)).map((p) => label(p.key));
+  const protectedRole = role?.key === "super_admin";
+  const self = !!person && person.id === data.self;
+
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const operation =
+      (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ?? (person ? "assign" : "role");
+    const yes = await ask(
+      operation === "revoke"
+        ? {
+            title: "Sign this staff member out everywhere?",
+            confirm: "End sessions",
+            danger: true,
           }
-        }}
-      >
-        <h2>{person?.displayName ?? role?.name ?? "New role"}</h2>
-        {person ? (
-          <p>Effective permissions · {names(effective) || "None"}</p>
-        ) : (
-          <label>
-            Name
-            <input name="name" required defaultValue={role?.name} disabled={role?.key === "super_admin"} />
-          </label>
-        )}
-        <div className="fields">
-          {person
-            ? data.roles.map((r) => (
-                <label className="check" key={r.id}>
-                  <input
-                    type="checkbox"
-                    name="choices"
-                    value={r.id}
-                    defaultChecked={assigned.includes(r.id)}
-                    disabled={id === data.self}
-                  />
-                  {r.name}
-                </label>
-              ))
-            : data.permissions.map((p) => (
-                <label className="check" key={p.id}>
-                  <input
-                    type="checkbox"
-                    name="choices"
-                    value={p.id}
-                    defaultChecked={role?.permissions.some((g) => g.permissionId === p.id)}
-                    disabled={role?.key === "super_admin" || p.key === "staff.roles.manage"}
-                  />
-                  {p.key}
-                </label>
-              ))}
-        </div>
-        <label>
-          Reason for change
-          <input name="reason" minLength={3} maxLength={200} required />
-        </label>
-        <div className="bar">
-          <button
-            type="submit"
-            className="primary"
-            value={person ? "assign" : "role"}
-            disabled={role?.key === "super_admin" || id === data.self}
-          >
-            Save changes
+        : {
+            title: "Apply these changes?",
+            body: "Affected sessions end.",
+            confirm: "Apply changes",
+          },
+    );
+    if (!yes) return;
+    try {
+      await admin("roles", {
+        operation,
+        id: id === "new" ? undefined : id,
+        name: person ? undefined : (form.get("name") ?? role?.name),
+        choices: form.getAll("choices"),
+        reason: form.get("reason"),
+      });
+      await load();
+      select("");
+      say("");
+      notify("Access updated.");
+    } catch (err) {
+      say((err as Error).message);
+    }
+  }
+
+  return (
+    <>
+      <PageHeader title="Staff access" description="Who can do what in this panel.">
+        {view === "roles" && (
+          <button type="button" className="primary" onClick={() => select("new")}>
+            <Icon name="plus" />
+            New role
           </button>
-          {person && (
-            <button type="submit" value="revoke" disabled={!person.sessions.length}>
-              End sessions ({person.sessions.length})
-            </button>
-          )}
-        </div>
-      </form>
-      <label>
-        Find staff
-        <input type="search" value={q} onChange={(e) => search(e.target.value)} />
-      </label>
-      {data.staff
-        .filter((p) => p.displayName.toLowerCase().includes(q.toLowerCase()))
-        .map((p) => (
+        )}
+      </PageHeader>
+      <div className="tabs" role="tablist">
+        {(["staff", "roles"] as const).map((key) => (
           <button
+            key={key}
             type="button"
-            key={p.id}
+            role="tab"
+            aria-selected={view === key}
             onClick={() => {
-              select(p.id);
-              window.scrollTo(0, 0);
+              show(key);
+              select("");
+              say("");
             }}
           >
-            {p.displayName} · {p.sessions.length} active sessions
+            {key === "staff" ? "Staff" : "Roles"}
           </button>
         ))}
-    </div>
+      </div>
+      {msg && <p role="alert">{msg}</p>}
+      <div className="editor">
+        <div className="stack">
+          {view === "staff" && (
+            <input
+              type="search"
+              aria-label="Find staff"
+              placeholder="Find staff by name"
+              value={q}
+              onChange={(e) => search(e.target.value)}
+            />
+          )}
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>{view === "staff" ? "Name" : "Role"}</th>
+                  <th>{view === "staff" ? "Roles" : "Permissions"}</th>
+                  {view === "staff" && <th className="optional">Active sessions</th>}
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {view === "staff"
+                  ? data.staff
+                      .filter((p) => p.displayName.toLowerCase().includes(q.toLowerCase()))
+                      .map((p) => (
+                        <tr key={p.id}>
+                          <td>
+                            <strong>{p.displayName}</strong>
+                            {p.id === data.self && <small> (you)</small>}
+                          </td>
+                          <td>
+                            {data.roles
+                              .filter((r) => p.roleGrants.some((g) => g.roleId === r.id))
+                              .map((r) => r.name)
+                              .join(", ") || "None"}
+                          </td>
+                          <td className="optional">{p.sessions.length}</td>
+                          <td className="num">
+                            <button
+                              type="button"
+                              aria-label={`Open ${p.displayName}`}
+                              onClick={() => select(p.id)}
+                            >
+                              Open
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                  : data.roles.map((r) => (
+                      <tr key={r.id}>
+                        <td>
+                          <strong>{r.name}</strong>
+                        </td>
+                        <td>{r.permissions.length}</td>
+                        <td className="num">
+                          <button type="button" aria-label={`Open ${r.name}`} onClick={() => select(r.id)}>
+                            Open
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <aside className="rail">
+          {!editing ? (
+            <p className="panel hint">
+              Open {view === "staff" ? "a staff member" : "a role"} to see and change its access.
+            </p>
+          ) : (
+            <form className="panel" key={`${view}:${id}`} onSubmit={save}>
+              <h2>{person?.displayName ?? role?.name ?? "New role"}</h2>
+              {person ? (
+                <>
+                  <fieldset className="stack">
+                    <legend>Roles</legend>
+                    {data.roles.map((r) => (
+                      <label className="check" key={r.id}>
+                        <input
+                          type="checkbox"
+                          name="choices"
+                          value={r.id}
+                          defaultChecked={assigned.includes(r.id)}
+                          disabled={self}
+                        />
+                        {r.name}
+                      </label>
+                    ))}
+                  </fieldset>
+                  <p className="hint">Can: {effectiveNames.join(", ") || "nothing yet"}</p>
+                  {self && <small>You cannot change your own access.</small>}
+                </>
+              ) : (
+                <>
+                  <label>
+                    Name
+                    <input name="name" required defaultValue={role?.name} disabled={protectedRole} />
+                  </label>
+                  {groups.map(([group, match]) => {
+                    const items = data.permissions.filter((p) => match(p.key));
+                    return items.length ? (
+                      <fieldset className="stack" key={group}>
+                        <legend>{group}</legend>
+                        {items.map((p) => (
+                          <label className="check" key={p.id}>
+                            <input
+                              type="checkbox"
+                              name="choices"
+                              value={p.id}
+                              defaultChecked={role?.permissions.some((g) => g.permissionId === p.id)}
+                              disabled={protectedRole || p.key === "staff.roles.manage"}
+                            />
+                            {label(p.key)}
+                          </label>
+                        ))}
+                      </fieldset>
+                    ) : null;
+                  })}
+                  {protectedRole && <small>The Super Admin role cannot be changed.</small>}
+                </>
+              )}
+              <label>
+                Reason for change
+                <input name="reason" minLength={3} maxLength={200} required />
+              </label>
+              <div className="row">
+                <button
+                  type="submit"
+                  className="primary"
+                  value={person ? "assign" : "role"}
+                  disabled={protectedRole || self}
+                >
+                  Save changes
+                </button>
+                {person && (
+                  <button type="submit" value="revoke" disabled={!person.sessions.length}>
+                    End sessions ({person.sessions.length})
+                  </button>
+                )}
+              </div>
+            </form>
+          )}
+        </aside>
+      </div>
+    </>
   );
 }

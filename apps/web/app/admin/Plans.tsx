@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { localTime } from "./client";
-import styles from "./Plans.module.css";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Icon, india, Modal, rupees as money, PageHeader, Status } from "./ui/kit";
+import { usePanel } from "./ui/Shell";
 
 type Offer = {
   offerVersion: string;
@@ -31,12 +31,16 @@ const minor = (value: string) => {
   return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
 };
 const rupees = (value: number) => (value / 100).toFixed(2).replace(/\.00$/, "");
+// India uses a fixed UTC+05:30 offset. datetime-local values have no zone.
+const indiaInput = (value?: string | null) =>
+  value ? new Date(Date.parse(value) + 330 * 60000).toISOString().slice(0, 16) : "";
+const utc = (value: string) => new Date(`${value}+05:30`).toISOString();
 const amount = (list: number, discount: number) =>
   Math.floor((list * (10000 - Math.round(discount * 100)) + 5000) / 10000);
 
 export default function Plans() {
+  const { ask, notify: setMessage } = usePanel();
   const [plans, setPlans] = useState<Plan[]>([]);
-  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<Plan | null>(null);
   const [loading, setLoading] = useState(true);
@@ -80,11 +84,24 @@ export default function Plans() {
     }
   };
   const archive = async (plan: Plan) => {
+    if (
+      !plan.archived &&
+      !(await ask({
+        title: `Archive ${plan.name}?`,
+        body: "Viewers can no longer buy it. Purchased access stays as it is.",
+        confirm: "Archive plan",
+        danger: true,
+      }))
+    )
+      return;
     try {
       const response = await fetch(`/api/v1/admin/plans/${plan.planId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ archived: !plan.archived, version: plan.version }),
+        body: JSON.stringify({
+          archived: !plan.archived,
+          version: plan.version,
+        }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body?.error?.message || "Unable to change plan state");
@@ -95,66 +112,66 @@ export default function Plans() {
     }
   };
   return (
-    <div className={styles.shell}>
-      <header className={styles.header}>
-        <div>
-          <p className={styles.eyebrow}>Commerce</p>
-          <h1>Plans</h1>
-          <p className={styles.muted}>
-            {active.length} live · {plans.length - active.length} archived
+    <>
+      <PageHeader
+        title="Plans"
+        description={`${active.length} live, ${plans.length - active.length} archived`}
+      >
+        <a className="button" href="/" target="_blank" rel="noreferrer">
+          Open viewer
+        </a>
+        <button
+          type="button"
+          className="primary"
+          onClick={() =>
+            setEditing({
+              planId: "",
+              name: "",
+              version: 0,
+              displayOrder: active.length,
+              hot: false,
+              archived: false,
+              offers: [],
+            })
+          }
+        >
+          <Icon name="plus" />
+          New plan
+        </button>
+      </PageHeader>
+      {error && <p role="alert">{error}</p>}
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Order</th>
+              <th>Plan</th>
+              <th className="optional">Validity and billing</th>
+              <th className="num">Price</th>
+              <th className="optional">Status</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {plans.map((plan) => (
+              <PlanRow
+                key={plan.planId}
+                plan={plan}
+                index={active.indexOf(plan)}
+                active={active.length}
+                move={move}
+                edit={() => setEditing(plan)}
+                archive={() => void archive(plan)}
+              />
+            ))}
+          </tbody>
+        </table>
+        {!plans.length && (
+          <p className="empty" role="status">
+            {loading ? "Loading plans…" : "No plans yet. Create the first one with New plan."}
           </p>
-        </div>
-        <div className={styles.actions}>
-          <a href="/" target="_blank" rel="noreferrer">
-            Open viewer
-          </a>
-          <button
-            type="button"
-            className={styles.primary}
-            onClick={() =>
-              setEditing({
-                planId: "",
-                name: "",
-                version: 0,
-                displayOrder: active.length,
-                hot: false,
-                archived: false,
-                offers: [],
-              })
-            }
-          >
-            New plan
-          </button>
-        </div>
-      </header>
-      {message && (
-        <p className={styles.status} role="status">
-          {message}
-        </p>
-      )}
-      {error && (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
-      )}
-      {loading ? (
-        <p className={styles.muted}>Loading plans…</p>
-      ) : (
-        <section className={styles.rows}>
-          {plans.map((plan) => (
-            <PlanRow
-              key={plan.planId}
-              plan={plan}
-              index={active.indexOf(plan)}
-              active={active.length}
-              move={move}
-              edit={() => setEditing(plan)}
-              archive={() => void archive(plan)}
-            />
-          ))}
-          {!plans.length && <p className={styles.empty}>No plans yet.</p>}
-        </section>
-      )}
+        )}
+      </div>
       {editing && (
         <Editor
           plan={editing}
@@ -172,7 +189,7 @@ export default function Plans() {
           }}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -193,60 +210,72 @@ function PlanRow({
 }) {
   const offer = plan.offers[0];
   return (
-    <article className={`${styles.row} ${plan.archived ? styles.archived : ""}`}>
-      {!plan.archived && (
-        <div className={styles.sort}>
-          <button
-            type="button"
-            aria-label={`Move ${plan.name} up`}
-            disabled={!index}
-            onClick={() => void move(index, -1)}
-          >
-            ↑
+    <tr>
+      <td>
+        {!plan.archived && (
+          <div className="row" style={{ flexWrap: "nowrap", gap: 2 }}>
+            <button
+              type="button"
+              className="quiet icon"
+              aria-label={`Move ${plan.name} up`}
+              disabled={!index}
+              onClick={() => void move(index, -1)}
+            >
+              <Icon name="up" />
+            </button>
+            <button
+              type="button"
+              className="quiet icon"
+              aria-label={`Move ${plan.name} down`}
+              disabled={index === active - 1}
+              onClick={() => void move(index, 1)}
+            >
+              <Icon name="down" />
+            </button>
+          </div>
+        )}
+      </td>
+      <td>
+        <strong>{plan.name}</strong> {plan.hot && <span className="status warn">Hot Plan</span>}
+        {offer?.publishedAt && (
+          <div>
+            <small>
+              From {india(offer.publishedAt)}
+              {offer.retiredAt && ` until ${india(offer.retiredAt)}`}
+            </small>
+          </div>
+        )}
+      </td>
+      <td className="optional">
+        {offer?.durationDays ?? "—"} days ·{" "}
+        {plan.offers
+          .map((item) => (item.billingMethod === "RECURRING" ? "Auto-renew" : "Prepaid"))
+          .join(" & ")}
+      </td>
+      <td className="num">
+        <strong>{offer ? money(offer.amountMinor) : "—"}</strong>
+        {offer && offer.originalMinor > offer.amountMinor && (
+          <div>
+            <small>
+              <s>{money(offer.originalMinor)}</s> · {Math.round(offer.discountBps / 100)}% off
+            </small>
+          </div>
+        )}
+      </td>
+      <td className="optional">
+        <Status value={plan.archived ? "Archived" : "Live"} />
+      </td>
+      <td>
+        <div className="row" style={{ justifyContent: "flex-end" }}>
+          <button type="button" onClick={edit}>
+            Edit
           </button>
-          <button
-            type="button"
-            aria-label={`Move ${plan.name} down`}
-            disabled={index === active - 1}
-            onClick={() => void move(index, 1)}
-          >
-            ↓
+          <button type="button" onClick={archive}>
+            {plan.archived ? "Restore" : "Archive"}
           </button>
         </div>
-      )}
-      <div className={styles.details}>
-        <strong>{plan.name}</strong>
-        {offer?.publishedAt && (
-          <small>
-            From {new Date(offer.publishedAt).toLocaleString()}
-            {offer.retiredAt && ` until ${new Date(offer.retiredAt).toLocaleString()}`}
-          </small>
-        )}
-        {plan.hot && <span className={styles.hot}>Hot Plan</span>}
-        <small>
-          {offer?.durationDays ?? "—"} days ·{" "}
-          {plan.offers
-            .map((item) => (item.billingMethod === "RECURRING" ? "Auto-renew" : "Prepaid"))
-            .join(" & ")}
-        </small>
-      </div>
-      <div className={styles.price}>
-        <strong>₹{offer ? rupees(offer.amountMinor) : "—"}</strong>
-        {offer && offer.originalMinor > offer.amountMinor && (
-          <small>
-            <s>₹{rupees(offer.originalMinor)}</s> · {Math.round(offer.discountBps / 100)}% off
-          </small>
-        )}
-      </div>
-      <div className={styles.rowActions}>
-        <button type="button" onClick={edit}>
-          Edit
-        </button>
-        <button type="button" onClick={archive}>
-          {plan.archived ? "Restore" : "Archive"}
-        </button>
-      </div>
-    </article>
+      </td>
+    </tr>
   );
 }
 
@@ -262,19 +291,15 @@ function Editor({
   onSaved: () => Promise<void>;
 }) {
   const offer = plan.offers[0];
-  const dialog = useRef<HTMLDialogElement>(null);
   const [error, onError] = useState("");
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
   const [name, setName] = useState(plan.name);
   const [list, setList] = useState(offer ? rupees(offer.originalMinor) : "");
   const [discount, setDiscount] = useState(offer ? String(offer.discountBps / 100) : "0");
   const [days, setDays] = useState(String(offer?.durationDays ?? 30));
   const [start, setStart] = useState(() =>
-    offer?.publishedAt && Date.parse(offer.publishedAt) > Date.now() ? localTime(offer.publishedAt) : "",
+    offer?.publishedAt && Date.parse(offer.publishedAt) > Date.now() ? indiaInput(offer.publishedAt) : "",
   );
-  const [end, setEnd] = useState(() => localTime(offer?.retiredAt));
+  const [end, setEnd] = useState(() => indiaInput(offer?.retiredAt));
   const [hot, setHot] = useState(plan.hot);
   const [prepaid, setPrepaid] = useState(
     plan.offers.some((item) => item.billingMethod === "PREPAID") || !plan.offers.length,
@@ -308,8 +333,8 @@ function Editor({
           discountPercent: Number(discount),
           durationDays: Number(days),
           billingMethods: methods,
-          publishedAt: start ? new Date(start).toISOString() : undefined,
-          retiredAt: end ? new Date(end).toISOString() : null,
+          publishedAt: start ? utc(start) : undefined,
+          retiredAt: end ? utc(end) : null,
           hot,
         }),
       });
@@ -320,20 +345,21 @@ function Editor({
       onError(reason instanceof Error ? reason.message : "Unable to save plan");
     }
   };
+  const title = plan.planId ? "Edit plan" : "New plan";
   return (
-    <dialog aria-labelledby="plan-heading" ref={dialog} onClose={onClose} className={styles.backdrop}>
-      <form className={styles.dialog} onSubmit={(event) => void submit(event)}>
-        <div className={styles.dialogHead}>
-          <h2 id="plan-heading">{plan.planId ? "Edit plan" : "New plan"}</h2>
-          <button type="button" onClick={() => dialog.current?.close()} aria-label="Close editor">
-            ×
+    <Modal label={title} drawer onClose={onClose}>
+      <form className="stack" onSubmit={(event) => void submit(event)}>
+        <div className="row">
+          <h2>{title}</h2>
+          <button type="button" className="quiet icon push" onClick={onClose} aria-label="Close editor">
+            <Icon name="close" />
           </button>
         </div>
         <label>
           Plan name
           <input value={name} maxLength={120} onChange={(event) => setName(event.target.value)} required />
         </label>
-        <div className={styles.grid}>
+        <div className="fields">
           <label>
             List price (₹)
             <input
@@ -368,50 +394,51 @@ function Editor({
             />
           </label>
         </div>
-        <p className={styles.proof}>
+        <p className="note">
           Selling price: <strong>{Number.isFinite(sell) ? `₹${rupees(sell)}` : "—"}</strong>
         </p>
         <label>
-          Starts (local time, blank for now)
+          Starts (IST, blank for now)
           <input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
         </label>
         <label>
-          Ends (optional)
+          Ends (IST, optional)
           <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
         </label>
-        <fieldset>
+        <fieldset className="row">
           <legend>Billing</legend>
-          <label>
-            <input type="checkbox" checked={prepaid} onChange={(event) => setPrepaid(event.target.checked)} />{" "}
+          <label className="check">
+            <input type="checkbox" checked={prepaid} onChange={(event) => setPrepaid(event.target.checked)} />
             Prepaid
           </label>
-          <label>
+          <label className="check">
             <input
               type="checkbox"
               checked={recurring}
               onChange={(event) => setRecurring(event.target.checked)}
-            />{" "}
+            />
             Auto-renew
           </label>
         </fieldset>
-        <label className={styles.check}>
-          <input type="checkbox" checked={hot} onChange={(event) => setHot(event.target.checked)} /> Hot Plan
+        <label className="check">
+          <input type="checkbox" checked={hot} onChange={(event) => setHot(event.target.checked)} />
+          Hot Plan
         </label>
         {hot && hotPlan && (
-          <p className={styles.preview} role="status">
+          <p className="note" role="status">
             Saving will move the Hot Plan badge from <strong>{hotPlan.name}</strong> to this plan.
           </p>
         )}
         {error && <p role="alert">{error}</p>}
-        <div className={styles.dialogActions}>
-          <button type="button" onClick={() => dialog.current?.close()}>
+        <div className="row">
+          <button type="button" className="push" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className={styles.primary}>
+          <button type="submit" className="primary">
             Save plan
           </button>
         </div>
       </form>
-    </dialog>
+    </Modal>
   );
 }
