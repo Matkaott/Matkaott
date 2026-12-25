@@ -1,6 +1,7 @@
 import { availableTitles } from "../availability";
 import { homeLayout, homeResponse } from "@matka/contracts/v1";
 import { apiError } from "../errors";
+import { fillSections } from "./sources";
 import { viewerAccount } from "../viewer";
 
 export async function GET(request: Request) {
@@ -14,7 +15,9 @@ export async function GET(request: Request) {
     if (!version) return apiError({ code: "UNAVAILABLE", retryAfterSeconds: 30 });
     // Saved layouts contain rules, never a snapshot of a title's availability.
     const layout = homeLayout.parse(version);
-    const titles = await availableTitles(db);
+    // One instant for every list, so a release or expiry cannot fall between them.
+    const time = new Date();
+    const titles = await availableTitles(db, time);
     const ids = new Set(titles.map((title) => title.id));
     const sections = layout.sections.flatMap((section) => {
       if (section.source !== "Manual" || !section.filter.trim()) return [section];
@@ -27,7 +30,8 @@ export async function GET(request: Request) {
       // An empty manual filter means all titles, so omit an exhausted selection.
       return allowed.length ? [{ ...section, filter: allowed.join(",") }] : [];
     });
-    return Response.json(homeResponse.parse({ revision: layout.revision, sections, titles }), {
+    const filled = await fillSections(db, sections, time);
+    return Response.json(homeResponse.parse({ revision: layout.revision, titles, ...filled }), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch {

@@ -1,4 +1,4 @@
-import type { Section } from "@matka/contracts/v1";
+import type { HomeSection } from "@matka/contracts/v1";
 
 export const formats = ["All", "Series", "Film", "Short film"] as const;
 export type Format = (typeof formats)[number];
@@ -139,14 +139,21 @@ export function findTitles(query: string, format: Format, items = catalogue) {
       [t.name, t.genre, ...t.cast].some((value) => value.toLowerCase().includes(q)),
   );
 }
-export function resolveSection(section: Section, time: number, saved: Title["id"][], returning = false, items = catalogue) {
+export function resolveSection(
+  section: HomeSection, time: number, saved: Title["id"][], returning = false, items = catalogue,
+  upcoming: Title[] = [],
+) {
   const { visible, startsAt, endsAt, source, filter, limit } = section;
   if (!visible || (startsAt && Date.parse(startsAt) > time) || (endsAt && Date.parse(endsAt) <= time))
     return [];
-  function ordered(ids: Title["id"][]) {
-    return [...new Set(ids)].flatMap((id) => items.filter((t) => t.id === id));
+  function ordered(ids: Title["id"][], from = items) {
+    return [...new Set(ids)].flatMap((id) => from.filter((t) => t.id === id));
   }
-  const matches = (s: string) => s.toLowerCase().includes(filter.trim().toLowerCase());
+  // The server already chose and limited this row from the catalogue.
+  if (section.items) return ordered(section.items, [...items, ...upcoming]);
+  // The same whole-name rule the server uses. An empty filter matches every title.
+  const wanted = filter.trim().toLowerCase();
+  const matches = (s: string) => !wanted || s.trim().toLowerCase() === wanted;
   function candidates() {
     switch (source) {
       case "Manual":
@@ -183,11 +190,11 @@ export function resolveSection(section: Section, time: number, saved: Title["id"
 }
 function row(
   name: string,
-  layout: Section["layout"],
-  source: Section["source"],
+  layout: HomeSection["layout"],
+  source: HomeSection["source"],
   filter = "",
   limit = 10,
-): Section {
+): HomeSection {
   return { name, layout, source, filter, visible: true, limit };
 }
 export const sampleHome = [

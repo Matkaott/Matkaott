@@ -138,10 +138,14 @@ export const titlesQuery = pageQuery.extend({
 export type TitlesQuery = z.infer<typeof titlesQuery>;
 export const titlesResponse = z.strictObject({ items: z.array(titleCard), page: pageInfo });
 export type TitlesResponse = z.infer<typeof titlesResponse>;
+// The server lists item IDs for rows it fills from the catalogue. Coming soon titles
+// cannot be watched yet, so they stay apart from the available titles.
 export const homeResponse = homeLayout.extend({
-  sections: z.array(section).max(50),
+  sections: z.array(section.safeExtend({ items: z.array(z.uuid()).optional() })).max(50),
   titles: z.array(titleCard),
+  upcoming: z.array(titleCard),
 });
+export type HomeSection = HomeResponse["sections"][number];
 export const homeDraft = homeLayout.extend({ scheduledAt: date });
 export const saveHomeRequest = homeDraft.extend({ note: z.string().trim().max(240).optional() });
 export type SaveHomeRequest = z.infer<typeof saveHomeRequest>;

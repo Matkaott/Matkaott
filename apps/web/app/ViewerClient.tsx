@@ -1088,6 +1088,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
         <Discovery
           sections={home?.sections ?? []}
           titles={[...catalogue, ...(home?.titles ?? [])]}
+          upcoming={home?.upcoming}
           account={account}
           brand={<Logo />}
         />

@@ -5,19 +5,22 @@ import { currentRights, eligibleTitle, readyAsset } from "@matka/database/title"
 
 export { currentRights, eligibleTitle, readyAsset };
 
-const availableAt = (time: Date) => ({
-  ...eligibleTitle,
-  rights: { some: currentRights(time) },
+export const hasMedia = {
   OR: [
     { assets: { some: readyAsset } },
     { seasons: { some: { episodes: { some: { assets: { some: readyAsset } } } } } },
   ],
+};
+export const availableAt = (time: Date) => ({
+  ...eligibleTitle,
+  rights: { some: currentRights(time) },
+  ...hasMedia,
 });
-const cardFields = { id: true, name: true, format: true, genres: true, synopsis: true, credits: true } as const;
+export const cardFields = { id: true, name: true, format: true, genres: true, synopsis: true, credits: true } as const;
 const formatNames = { MOVIE: "Film", SERIES: "Series", SHORT_FILM: "Short film" } as const;
 const formatCodes = { Film: "MOVIE", Series: "SERIES", "Short film": "SHORT_FILM" } as const;
 
-function toCard(
+export function toCard(
   { id, name, format, genres, synopsis, credits }: Prisma.TitleGetPayload<{ select: typeof cardFields }>,
 ): TitleCard {
   const cast = credits && typeof credits === "object" && "cast" in credits ? credits.cast : null;

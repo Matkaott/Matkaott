@@ -63,7 +63,8 @@ test("staff workspace protects home revisions, permissions and subscriber operat
   assert.equal((await call("home", { ...edit, revision: draft.revision })).status, 409);
   const liveLayout = async () => {
     const { revision, sections } = await live();
-    return { revision, sections };
+    // Rows filled from the catalogue also carry item IDs. Compare the saved rules.
+    return { revision, sections: sections.map(({ items, ...rules }) => rules) };
   };
   const published = await liveLayout();
   assert.equal(published.revision, draft.revision);

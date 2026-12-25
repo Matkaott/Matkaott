@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { searchLimit, type Section } from "@matka/contracts/v1";
+import { searchLimit, type HomeSection, type Section } from "@matka/contracts/v1";
 import {
   catalogue,
   findTitles,
@@ -92,8 +92,9 @@ function Shelf({ section, titles, actions }: { section: Section; titles: Title[]
         )}
       </section>
     );
+  // Search finds only watchable titles, so upcoming rows show cards instead of search chips.
   const labels =
-    layout === "Cast" || layout === "Categories"
+    section.source !== "Coming soon" && (layout === "Cast" || layout === "Categories")
       ? [...new Set(titles.flatMap((t) => (layout === "Cast" ? t.cast : [t.genre])))].slice(0, section.limit)
       : null;
   return (
@@ -192,8 +193,9 @@ function Details({ title, actions, close }: { title: Title; actions: Actions; cl
   );
 }
 type Props = {
-  sections?: Section[];
+  sections?: HomeSection[];
   titles?: Title[];
+  upcoming?: Title[];
   time?: number;
   returning?: boolean;
   account?: ReactNode;
@@ -202,6 +204,7 @@ type Props = {
 export default function Discovery({
   sections = sampleHome,
   titles = catalogue,
+  upcoming = [],
   time = Date.now(),
   returning = false,
   account,
@@ -233,10 +236,8 @@ export default function Discovery({
     saved,
     toggle: (id) => setSaved((ids) => (ids.includes(id) ? ids.filter((item) => item !== id) : [id, ...ids])),
   };
-  const known: Title[] = [
-    ...titles,
-    ...found.items.filter((item) => !titles.some((other) => other.id === item.id)),
-  ];
+  const listed = [...titles, ...upcoming];
+  const known: Title[] = [...listed, ...found.items.filter((item) => !listed.some((other) => other.id === item.id))];
   const samples = titles.filter((t) => typeof t.id === "number");
   const items =
     page !== "Search"
@@ -247,7 +248,7 @@ export default function Discovery({
   const sampleItems = live && page === "Search" ? findTitles(query, format, samples) : [];
   const count = `${items.length}${found.more ? "+" : ""} ${items.length === 1 && !found.more ? "title" : "titles"}`;
   const rows = sections
-    .map((section) => ({ section, titles: resolveSection(section, time, saved, returning, titles) }))
+    .map((section) => ({ section, titles: resolveSection(section, time, saved, returning, titles, upcoming) }))
     .filter((row) => row.titles.length);
   return (
     <div ref={root} className={s.discovery} data-preview={!account}>

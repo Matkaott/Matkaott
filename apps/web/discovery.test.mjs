@@ -38,3 +38,16 @@ test("curated catalogue IDs only resolve against currently available titles", ()
   assert.deepEqual(resolveSection(section, Date.now(), [], false, [film]), [film]);
   assert.deepEqual(resolveSection(section, Date.now(), [], false, catalogue), []);
 });
+
+test("rows filled by the server keep its order and can show titles that are still to come", () => {
+  const card = (name, id) => ({ ...catalogue[0], id, name });
+  const released = card("Released", "17d81900-3082-45ed-a862-01718d221701");
+  const soon = card("Soon", "17d81900-3082-45ed-a862-01718d221702");
+  const section = { source: "Coming soon", filter: "", visible: true, limit: 5, items: [soon.id, released.id] };
+  const resolve = (row, upcoming) => resolveSection(row, Date.now(), [], false, [...catalogue, released], upcoming);
+  assert.deepEqual(resolve(section, [soon]), [soon, released]);
+  // Sample titles never fill a row the server already decided on.
+  assert.deepEqual(resolve({ ...section, source: "New releases", items: [] }, [soon]), []);
+  // Upcoming titles stay out of rows that list every title.
+  assert.ok(!resolve({ source: "Manual", filter: "", visible: true, limit: 100 }, [soon]).includes(soon));
+});
