@@ -66,7 +66,7 @@ test("signed-in viewers browse and search the titles they may watch", async (t) 
     const [card] = (await search({ cast: actor })).items;
     assert.deepEqual({ ...card, id: null }, {
       id: null, name: `Alpha by cast ${word.slice(0, 4)}`, format: "Film", genre: "",
-      cast: ["Arjun Rao", actor], story: "A caller.",
+      cast: ["Arjun Rao", actor], story: "A caller.", artwork: null,
     });
   });
 

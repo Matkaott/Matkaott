@@ -1,5 +1,5 @@
 import "server-only";
-import type { Section, TitleCard } from "@matka/contracts/v1";
+import { homeLayout, type Section, type TitleCard } from "@matka/contracts/v1";
 import type { Prisma } from "@matka/database";
 import { availableAt, cardFields, currentRights, eligibleTitle, hasMedia, readyAsset, toCard } from "../availability";
 
@@ -64,6 +64,18 @@ async function comingSoon(db: Db, time: Date) {
 
 const inWindow = ({ visible, startsAt, endsAt }: Section, time: Date) =>
   visible && !(startsAt && Date.parse(startsAt) > +time) && !(endsAt && Date.parse(endsAt) <= +time);
+
+// Whether a row on the live homepage is currently announcing this upcoming title.
+export async function announced(db: Db, titleId: string, time: Date) {
+  const version = await db.homeVersion.findFirst({
+    where: { publishedAt: { not: null } },
+    select: { revision: true, sections: true },
+  });
+  const rows = version ? homeLayout.parse(version).sections : [];
+  // Resolving the rows applies their windows and limits, exactly as the homepage does.
+  const soon = rows.filter((row) => row.source === "Coming soon");
+  return (await resolveSections(db, soon, [], time)).upcoming.some((card) => card.id === titleId);
+}
 
 // Returns the rows to send now, leaving out any with nothing to show.
 export async function resolveSections(db: Db, layout: Section[], available: TitleCard[], time: Date) {

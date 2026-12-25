@@ -16,12 +16,19 @@ export const availableAt = (time: Date) => ({
   rights: { some: currentRights(time) },
   ...hasMedia,
 });
-export const cardFields = { id: true, name: true, format: true, genres: true, synopsis: true, credits: true } as const;
+export const latestArtwork = {
+  orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+  select: { id: true, altText: true },
+} satisfies Prisma.ArtworkFindFirstArgs;
+export const cardFields = {
+  id: true, name: true, format: true, genres: true, synopsis: true, credits: true,
+  artworks: { ...latestArtwork, take: 1 },
+} satisfies Prisma.TitleSelect;
 const formatNames = { MOVIE: "Film", SERIES: "Series", SHORT_FILM: "Short film" } as const;
 const formatCodes = { Film: "MOVIE", Series: "SERIES", "Short film": "SHORT_FILM" } as const;
 
 export function toCard(
-  { id, name, format, genres, synopsis, credits }: Prisma.TitleGetPayload<{ select: typeof cardFields }>,
+  { id, name, format, genres, synopsis, credits, artworks }: Prisma.TitleGetPayload<{ select: typeof cardFields }>,
 ): TitleCard {
   const cast = credits && typeof credits === "object" && "cast" in credits ? credits.cast : null;
   return {
@@ -30,6 +37,7 @@ export function toCard(
     format: formatNames[format],
     genre: genres[0] ?? "",
     story: synopsis ?? "",
+    artwork: artworks[0] ? { id: artworks[0].id, alt: artworks[0].altText } : null,
     cast:
       typeof cast === "string"
         ? cast

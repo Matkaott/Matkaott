@@ -117,6 +117,9 @@ export const restoreHomeRequest = publishHomeRequest.extend({ sourceRevision: z.
 export const homeLayout = publishHomeRequest.extend({ sections: z.array(section).min(1).max(50) });
 export const titleFormats = ["Series", "Film", "Short film"] as const;
 export type TitleFormat = (typeof titleFormats)[number];
+// The crops made from each artwork upload, as used in image paths.
+export const artworkKinds = ["poster", "landscape", "hero_mobile", "square"] as const;
+export type ArtworkKind = (typeof artworkKinds)[number];
 export const titleCard = z.strictObject({
   id: z.uuid(),
   name: z.string(),
@@ -124,6 +127,7 @@ export const titleCard = z.strictObject({
   genre: z.string(),
   cast: z.array(z.string()),
   story: z.string(),
+  artwork: z.strictObject({ id: z.uuid(), alt: z.string() }).nullable(),
 });
 export type TitleCard = z.infer<typeof titleCard>;
 export const searchLimit = 100;

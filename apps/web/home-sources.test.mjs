@@ -163,6 +163,56 @@ test("published homepage rows are filled from catalogue sources", async (t) => {
     assert.equal(response.headers.get("cache-control"), "no-store");
   });
 
+  await t.test("serves artwork only for titles the viewer may see", async () => {
+    const crop = (kind) => ({ kind, altText: "A door", bytes: Buffer.from(kind), width: 2, height: 3 });
+    const artwork = (altText, createdAt) => ({
+      altText, createdAt, original: Buffer.from("original"), originalMime: "image/png", width: 2, height: 3,
+      crops: { create: ["POSTER", "LANDSCAPE", "HERO_MOBILE", "SQUARE"].map(crop) },
+    });
+    const art = (data) => ({ artworks: { create: data } });
+    const shown = await add("Art shown", art([artwork("Old", at(-hour)), artwork("A door", at(0))]));
+    const draft = await add("Art draft", { state: "DRAFT", ...art([artwork("Draft", at(0))]) });
+    const soon = await add("Art soon", { state: "SCHEDULED", publishAt: at(2 * hour), ...art([artwork("Soon", at(0))]) });
+    const idOf = async (title) => (await db.artwork.findFirstOrThrow({
+      where: { titleId: title.id }, orderBy: { createdAt: "desc" },
+    })).id;
+    const image = (id, kind = "poster", cookie = `__Host-matka=${token}`) =>
+      fetch(`${base}/api/v1/artwork/${id}/${kind}`, { headers: { cookie } });
+    const current = await idOf(shown);
+
+    const { titles } = await home([row("Manual", { filter: shown.id })]);
+    assert.deepEqual(titles.find((title) => title.id === shown.id).artwork, { id: current, alt: "A door" });
+
+    for (const [kind, stored] of [["poster", "POSTER"], ["landscape", "LANDSCAPE"], ["hero_mobile", "HERO_MOBILE"]]) {
+      const response = await image(current, kind);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("content-type"), "image/webp");
+      assert.equal(response.headers.get("cache-control"), "private, no-store");
+      assert.equal(await response.text(), stored);
+    }
+    assert.equal((await image(current, "original")).status, 400);
+    assert.equal((await image(randomUUID())).status, 400);
+    assert.equal((await image(current, "poster", "")).status, 403);
+    assert.equal((await image(await idOf(draft))).status, 400);
+
+    // An upcoming title's artwork appears only while a live row announces it.
+    assert.equal((await image(await idOf(soon))).status, 400);
+    await home([row("Coming soon", { visible: false })]);
+    assert.equal((await image(await idOf(soon))).status, 400);
+    await home([row("Coming soon")]);
+    assert.equal((await image(await idOf(soon))).status, 200);
+
+    // A row's limit bounds what is announced.
+    const later = await add("Art later", { state: "SCHEDULED", publishAt: at(3 * hour), ...art([artwork("Later", at(0))]) });
+    const { upcoming } = await home([row("Coming soon", { limit: 1 })]);
+    assert.equal((await image(await idOf(later))).status, 400);
+    assert.ok(!upcoming.some((title) => title.id === later.id));
+
+    // A replaced upload is withdrawn.
+    const old = await db.artwork.findFirstOrThrow({ where: { titleId: shown.id, altText: "Old" } });
+    assert.equal((await image(old.id)).status, 400);
+  });
+
   // Leave the homepage as other tests and local development expect it.
   await home(original);
 });

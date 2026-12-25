@@ -1,6 +1,6 @@
 "use client";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { searchLimit, type HomeSection, type Section } from "@matka/contracts/v1";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { searchLimit, type ArtworkKind, type HomeSection, type Section } from "@matka/contracts/v1";
 import {
   catalogue,
   findTitles,
@@ -14,15 +14,33 @@ import s from "./Discovery.module.css";
 import DemoPlayer from "./DemoPlayer";
 import { useTitleSearch } from "./useTitleSearch";
 
-function Art({ title }: { title: Title }) {
-  if (typeof title.id === "string") return <span aria-hidden className={s.art} style={{ background: "#302e39" }} />;
-  const i = title.id - 1;
+// Viewers and staff are separate identities, so each reads crops through its own route.
+// The staff preview narrows a box, not the window, so it says when it shows a phone.
+const Artworks = createContext({ route: "/api/v1/artwork", phone: false });
+
+type ArtProps = { title: Title; kind?: ArtworkKind; narrow?: ArtworkKind; alt?: string };
+
+// Cards are decorative beside their names, so only larger artwork passes its description.
+function Art({ title, kind = "poster", narrow, alt = "" }: ArtProps) {
+  const { route, phone } = useContext(Artworks);
+  const [failed, setFailed] = useState("");
+  if (typeof title.id === "number") {
+    const i = title.id - 1;
+    return (
+      <span
+        className={s.art}
+        aria-hidden
+        style={{ backgroundPosition: `${(i % 6) * 20}% ${i < 6 ? 0 : 100}%` }}
+      />
+    );
+  }
+  const source = title.artwork && `${route}/${title.artwork.id}/${phone ? (narrow ?? kind) : kind}`;
+  if (!source || failed === source) return <span aria-hidden className={s.art} style={{ background: "#302e39" }} />;
   return (
-    <span
-      className={s.art}
-      aria-hidden
-      style={{ backgroundPosition: `${(i % 6) * 20}% ${i < 6 ? 0 : 100}%` }}
-    />
+    <picture>
+      {narrow && !phone && <source media="(max-width: 700px)" srcSet={`${route}/${title.artwork?.id}/${narrow}`} />}
+      <img className={s.art} src={source} alt={alt} loading="lazy" onError={() => setFailed(source)} />
+    </picture>
   );
 }
 type Actions = {
@@ -39,16 +57,16 @@ function Save({ title, actions }: { title: Title; actions: Actions }) {
     </button>
   );
 }
-function Card({ title, open, rank }: { title: Title; open: Actions["open"]; rank?: number }) {
+function Card({ title, open, rank, kind }: { title: Title; open: Actions["open"]; rank?: number; kind?: ArtworkKind }) {
   return (
     <button type="button" className={s.card} onClick={() => open(title)}>
       <span className={s.cover}>
-        <Art title={title} />
+        <Art title={title} kind={kind} />
         {rank && <b>{rank}</b>}
       </span>
       <strong>{title.name}</strong>
       <small>
-        {title.format} · {title.genre}
+        {[title.format, title.genre].filter(Boolean).join(" · ")}
       </small>
     </button>
   );
@@ -61,7 +79,15 @@ function Shelf({ section, titles, actions }: { section: Section; titles: Title[]
   if (layout === "Hero carousel" || layout === "Featured" || layout === "Banner")
     return (
       <section aria-label={name} className={s.feature} data-layout={layout} style={typeof current.id === "string" ? { backgroundImage: "none" } : undefined}>
-        {current.id !== 1 && <Art title={current} />}
+        {current.id !== 1 && (
+          <Art
+            key={current.id}
+            title={current}
+            kind="landscape"
+            narrow="hero_mobile"
+            alt={current.artwork?.alt}
+          />
+        )}
         <div className={s.copy} aria-live="polite">
           <small>
             {name} · {current.format}
@@ -108,7 +134,10 @@ function Shelf({ section, titles, actions }: { section: Section; titles: Title[]
         {labels
           ? labels.map((label) => (
               <button type="button" className={s.chip} key={label} onClick={() => actions.search(label)}>
-                {layout === "Cast" && <Art title={titles.find((t) => t.cast.includes(label)) ?? current} />}
+                {/* A title's poster is not the actor's portrait, so catalogue cast circles stay blank. */}
+                {layout === "Cast" && (
+                  <Art title={{ ...(titles.find((t) => t.cast.includes(label)) ?? current), artwork: null }} />
+                )}
                 {label}
               </button>
             ))
@@ -118,6 +147,7 @@ function Shelf({ section, titles, actions }: { section: Section; titles: Title[]
                 title={title}
                 open={actions.open}
                 rank={layout === "Top 10" ? i + 1 : undefined}
+                kind={layout === "Landscape" ? "landscape" : "poster"}
               />
             ))}
       </div>
@@ -136,7 +166,7 @@ function Details({ title, actions, close }: { title: Title; actions: Actions; cl
         Close ×
       </button>
       <div className={s.summary}>
-        <Art title={title} />
+        <Art title={title} alt={title.artwork?.alt} />
         <div>
           <small>
             {title.genre} · {title.format}
@@ -204,6 +234,7 @@ type Props = {
   returning?: boolean;
   account?: ReactNode;
   brand?: ReactNode;
+  phone?: boolean;
 };
 export default function Discovery({
   sections = sampleHome,
@@ -213,6 +244,7 @@ export default function Discovery({
   returning = false,
   account,
   brand,
+  phone = false,
 }: Props) {
   const [page, setPage] = useState("Home");
   const [query, setQuery] = useState("");
@@ -255,6 +287,7 @@ export default function Discovery({
     .map((section) => ({ section, titles: resolveSection(section, time, saved, returning, titles, upcoming) }))
     .filter((row) => row.titles.length);
   return (
+    <Artworks value={{ route: account ? "/api/v1/artwork" : "/api/v1/admin/library/artwork", phone }}>
     <div ref={root} className={s.discovery} data-preview={!account}>
       <header className={s.header}>
         {brand ?? <strong>MATKA</strong>}
@@ -352,5 +385,6 @@ export default function Discovery({
       )}
       {title && known.some(item => item.id === title.id) && <Details title={title} actions={actions} close={() => open(null)} />}
     </div>
+    </Artworks>
   );
 }

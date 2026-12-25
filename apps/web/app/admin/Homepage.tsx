@@ -120,6 +120,7 @@ export default function Homepage({ development, canPublish }: { development: boo
                   titles={[...catalogue, ...previewTitles]}
                   time={Date.parse(utc(when) ?? "") || Date.now()}
                   returning={returning}
+                  phone={mobile}
                 />
               </div>
             </>

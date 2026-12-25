@@ -10,6 +10,8 @@ export type Title = {
   cast: string[];
   minutes?: number;
   story: string;
+  // Catalogue titles only. Samples use the shared poster sheet.
+  artwork?: { id: string; alt: string } | null;
 };
 // Development fixtures follow the approved poster sheet, left to right.
 const samples: [string, Title["format"], string, string, string, number, string][] = [

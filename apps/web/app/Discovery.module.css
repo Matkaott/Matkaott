@@ -96,7 +96,13 @@
   aspect-ratio: 2 / 3;
   border-radius: 12px;
 }
-.feature > .art {
+img.art {
+  width: 100%;
+  height: auto;
+  object-fit: cover;
+  background: #302e39;
+}
+.feature .art {
   position: absolute;
   inset: 0 0 0 auto;
   width: 63%;
@@ -195,13 +201,21 @@
 .card:hover .art {
   box-shadow: inset 0 0 0 2px var(--gold);
 }
+/* An inset shadow would sit underneath an image's own pixels. */
+.card:hover img.art {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
 .shelf[data-layout="Landscape"] .card {
   flex-basis: clamp(205px, 28cqw, 370px);
 }
 .shelf[data-layout="Landscape"] .cover {
   aspect-ratio: 16 / 9;
 }
-.shelf[data-layout="Landscape"] .art {
+.shelf[data-layout="Landscape"] img.art {
+  aspect-ratio: 16 / 9;
+}
+.shelf[data-layout="Landscape"] span.art {
   transform: translateY(-16%);
 }
 .rail .chip {
@@ -307,7 +321,7 @@
     background-position: 82% top;
     padding-bottom: 12px;
   }
-  .feature > .art {
+  .feature .art {
     width: 100%;
   }
   .feature:after {
