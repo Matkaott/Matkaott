@@ -1,3 +1,4 @@
+import { bunnyLibrary } from "@matka/bunny";
 import { authorize } from "../staff";
 import { apiError } from "../../errors";
 
@@ -14,6 +15,7 @@ async function workspace(request: Request) {
   return Response.json(
     {
       development: process.env.MATKA_ENV === "development",
+      uploads: bunnyLibrary() !== null,
       theme,
       name: auth.displayName,
       permissions: [...auth.permissions],

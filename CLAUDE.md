@@ -46,6 +46,7 @@ pnpm workspaces with Turborepo:
 - `apps/web`: one Next.js App Router app for viewers, staff and the `/api/v1` API.
 - `apps/worker`: polls the PostgreSQL job table. Without `DATABASE_URL` it logs a startup event and exits.
 - `packages/contracts`: Zod schemas and types shared by client and server (`@matka/contracts/v1`), plus the `MATKA_ENV` startup check.
+- `packages/bunny`: server-only Bunny Stream client and signatures. Off until `MATKA_BUNNY_*` is set.
 - `packages/database`: Prisma client (`db`), `enqueue`, and homepage draft/publish logic and title publication rules (`@matka/database/title`) shared by web and worker.
 - `prototype/`: a separate npm project (Vite), outside the workspace. Follow `prototype/AGENTS.md` when changing it.
 

@@ -243,6 +243,17 @@ export const titleActionRequest = z.strictObject({
 });
 export const scheduleTitleRequest = titleActionRequest.extend({ publishAt: z.iso.datetime({ offset: true }) });
 
+export const uploadRequest = z.strictObject({ assetId: z.uuid() });
+// Permission to send one video's file to the provider. expires is in Unix seconds.
+export const uploadResponse = z.strictObject({
+  endpoint: z.url(),
+  libraryId: z.string(),
+  videoId: z.uuid(),
+  expires: z.int().positive(),
+  signature: z.string(),
+});
+export type UploadGrant = z.infer<typeof uploadResponse>;
+
 export const errorResponse = z.strictObject({
   error: z.union([
     z.strictObject({ code: z.enum(["INVALID_REQUEST", "FORBIDDEN", "NOT_FOUND", "INTERNAL_ERROR", "LEASE_EXPIRED", "STALE_REVISION"]) }),

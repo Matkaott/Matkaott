@@ -51,7 +51,7 @@ export async function lockTitle(tx: Tx, titleId: string) {
 
 export function auditTitle(
   tx: Tx, staffId: string | null, titleId: string, action: string, reason: string,
-  metadata: Prisma.InputJsonObject, outcome: "SUCCESS" | "DENIED" = "SUCCESS",
+  metadata: Prisma.InputJsonObject, outcome: "SUCCESS" | "DENIED" | "FAILURE" = "SUCCESS",
 ) {
   return tx.staffAuditRecord.create({
     data: {

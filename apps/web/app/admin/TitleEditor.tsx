@@ -8,6 +8,7 @@ import Publication from "./Publication";
 import { formats, type LibraryAsset, type LibraryTrailer, type Title } from "./title";
 import { india, PageHeader, Status } from "./ui/kit";
 import { usePanel } from "./ui/Shell";
+import VideoUpload from "./VideoUpload";
 
 const cropLabels: Record<string, string> = {
   POSTER: "Poster",
@@ -123,7 +124,9 @@ export default function TitleEditor({ id }: { id: string }) {
   const { staff, can, notify, guard } = usePanel();
   const editable = can("catalogue.write");
   const canPublish = can("publish.write");
-  const simulateUploads = staff.development && can("media.upload");
+  const canUpload = can("media.upload");
+  const uploads = staff.uploads && canUpload;
+  const simulateUploads = staff.development && !staff.uploads && canUpload;
   const [title, setTitle] = useState<Title>();
   const [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
@@ -231,10 +234,32 @@ export default function TitleEditor({ id }: { id: string }) {
       </p>
       <CaptionsEditor asset={asset} onSaved={load} />
       {simulateUploads && asset.state !== "READY" && <LibraryUpload assetId={asset.id} />}
+      {uploads && ["PENDING", "UPLOADING", "FAILED"].includes(asset.state) && (
+        <VideoUpload
+          assetId={asset.id}
+          failedVideo={asset.state === "FAILED" ? (asset.providerVideoId ?? null) : null}
+          // Loading the title again would discard what is being typed.
+          onCheck={() => (dirty ? notify("Save your changes before checking the video.") : void load())}
+        />
+      )}
     </div>
   );
 
-  const videoLink = (episodeId?: string) => (
+  // With a provider the video ID comes from the upload, so nobody types one.
+  const addUpload = (label: string, path: string) =>
+    uploads && (
+      <div className="row">
+        <button
+          type="button"
+          onClick={() => void request(path, "POST", {}, "Ready for a video file.", "Could not add a video.")}
+        >
+          {label}
+        </button>
+      </div>
+    );
+
+  const assetsPath = (episodeId?: string) => `${episodeId ? `episodes/${episodeId}` : current.id}/assets`;
+  const videoLink = (episodeId?: string) => staff.uploads ? addUpload("Add video", assetsPath(episodeId)) : (
     <AddForm
       required
       label={episodeId ? "Episode video ID" : "Title video ID"}
@@ -242,7 +267,7 @@ export default function TitleEditor({ id }: { id: string }) {
       button="Link video"
       onAdd={(providerVideoId) =>
         request(
-          `${episodeId ? `episodes/${episodeId}` : current.id}/assets`,
+          assetsPath(episodeId),
           "POST",
           { providerLibraryId: "development", providerVideoId },
           "Video reference saved. Processing is pending.",
@@ -464,21 +489,25 @@ export default function TitleEditor({ id }: { id: string }) {
       {titleAssets.map(assetEditor)}
       <div className="block">
         <h2>General-audience trailer</h2>
-        <AddForm
-          required
-          label="Trailer provider video ID"
-          placeholder="Provider video ID"
-          button="Add trailer draft"
-          onAdd={(providerVideoId) =>
-            request(
-              `${current.id}/trailers`,
-              "POST",
-              { providerLibraryId: "development", providerVideoId },
-              "Trailer draft added; approve only after processing.",
-              "Trailer could not be added.",
-            )
-          }
-        />
+        {staff.uploads ? (
+          addUpload("Add trailer", `${current.id}/trailers`)
+        ) : (
+          <AddForm
+            required
+            label="Trailer provider video ID"
+            placeholder="Provider video ID"
+            button="Add trailer draft"
+            onAdd={(providerVideoId) =>
+              request(
+                `${current.id}/trailers`,
+                "POST",
+                { providerLibraryId: "development", providerVideoId },
+                "Trailer draft added; approve only after processing.",
+                "Trailer could not be added.",
+              )
+            }
+          />
+        )}
         {current.trailers?.map(trailer)}
       </div>
     </div>

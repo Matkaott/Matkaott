@@ -19,8 +19,9 @@ Requests also compare the session authorization version before returning a
 principal.
 
 `/admin` requires `audit.read`. `POST /api/v1/admin/uploads` requires
-`media.upload`, records the actor and reason, and returns `503` until an upload
-provider is deliberately enabled. It never returns an upload URL. Every staff
+`media.upload`, records the actor and reason, and returns `503` until a video
+library is configured. It then signs an upload for one asset's video for an hour
+and never returns the provider key. Every staff
 action audit record stores an actor where known, a bounded reason, an outcome,
 and no request payload. Passwords, tokens, MFA codes, contact identifiers
 and title values are excluded.

@@ -17,6 +17,8 @@ import "./admin.css";
 
 type Staff = {
   development: boolean;
+  // Video goes to the provider. Otherwise development simulates it.
+  uploads: boolean;
   name: string;
   theme: "light" | "dark";
   permissions: string[];

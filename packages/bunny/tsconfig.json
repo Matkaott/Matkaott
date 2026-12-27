@@ -1,0 +1,5 @@
+{
+  "extends": "@matka/typescript-config/base.json",
+  "compilerOptions": { "outDir": "dist", "declaration": true },
+  "include": ["index.ts"]
+}

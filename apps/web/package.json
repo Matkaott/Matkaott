@@ -8,11 +8,12 @@
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
     "seed:playback": "node --env-file=../../config/.env.development.example seed-playback.mjs",
-    "test:browser": "node --env-file=../../config/.env.development.example --test journey.test.mjs publish-journey.test.mjs search-journey.test.mjs title-journey.test.mjs && node --env-file=../../config/.env.development.example --test home-journey.test.mjs && node --env-file=../../config/.env.development.example --test continue-journey.test.mjs && node --env-file=../../config/.env.development.example --test trailer-journey.test.mjs && node --env-file=../../config/.env.development.example --test staff-journey.test.mjs",
-    "test:db": "node --env-file=../../config/.env.development.example --test otp.test.mjs staff.test.mjs commerce.test.mjs billing-cap.test.mjs workspace.test.mjs plans.test.mjs library.test.mjs publication.test.mjs titles.test.mjs title-detail.test.mjs continue-watching.test.mjs trailers.test.mjs playback.test.mjs bunny.test.mjs && node --env-file=../../config/.env.development.example --test home-sources.test.mjs && node --env-file=../../config/.env.development.example --test release.test.mjs",
+    "test:browser": "node --env-file=../../config/.env.development.example --test journey.test.mjs publish-journey.test.mjs search-journey.test.mjs title-journey.test.mjs && node --env-file=../../config/.env.development.example --test home-journey.test.mjs && node --env-file=../../config/.env.development.example --test continue-journey.test.mjs && node --env-file=../../config/.env.development.example --test trailer-journey.test.mjs && node --env-file=../../config/.env.development.example --test staff-journey.test.mjs && node --env-file=../../config/.env.development.example --test upload-journey.test.mjs",
+    "test:db": "node --env-file=../../config/.env.development.example --test otp.test.mjs staff.test.mjs commerce.test.mjs billing-cap.test.mjs workspace.test.mjs plans.test.mjs library.test.mjs publication.test.mjs titles.test.mjs title-detail.test.mjs continue-watching.test.mjs trailers.test.mjs playback.test.mjs bunny.test.mjs uploads.test.mjs && node --env-file=../../config/.env.development.example --test home-sources.test.mjs && node --env-file=../../config/.env.development.example --test release.test.mjs",
     "test": "node --conditions=react-server --test api.test.mjs && node --env-file=../../config/.env.development.example --test smoke.test.mjs discovery.test.mjs availability.test.mjs"
   },
   "dependencies": {
+    "@matka/bunny": "workspace:*",
     "@matka/contracts": "workspace:*",
     "@matka/database": "workspace:*",
     "next": "16.5.3",
@@ -21,6 +22,7 @@
     "react-dom": "^19.2.0",
     "server-only": "0.0.1",
     "sharp": "0.35.6",
+    "tus-js-client": "4.3.1",
     "zod": "4.6.7"
   },
   "devDependencies": {

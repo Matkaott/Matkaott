@@ -64,6 +64,15 @@ export async function changeState(
   });
 }
 
+// Editing a released title changes what viewers get, and editing a scheduled one cancels
+// its schedule. Both are publishing decisions.
+export const needsPublisher = (state: State) => state === "PUBLISHED" || state === "SCHEDULED";
+
+export function denyRelease(tx: Tx, staffId: string, titleId: string, action: string, revision: number) {
+  return auditTitle(tx, staffId, titleId, action, "Released or scheduled title needs publishing permission",
+    { revision }, "DENIED");
+}
+
 // Runs every catalogue edit. Published and scheduled titles need publishing permission, approval and
 // schedules never survive an edit, and a live title that loses a requirement leaves the catalogue.
 export async function editTitle<T>(
@@ -75,10 +84,8 @@ export async function editTitle<T>(
     const title = await lockTitle(tx, titleId);
     if (!title) return apiError({ code: "INVALID_REQUEST" });
     const live = title.state === "PUBLISHED";
-    // Editing also cancels a schedule, which is a publishing decision.
-    if ((live || title.state === "SCHEDULED") && !permissions.has("publish.write")) {
-      await auditTitle(tx, staffId, titleId, action, "Released or scheduled title needs publishing permission",
-        { revision: title.revision }, "DENIED");
+    if (needsPublisher(title.state) && !permissions.has("publish.write")) {
+      await denyRelease(tx, staffId, titleId, action, title.revision);
       return apiError({ code: "FORBIDDEN" });
     }
     const result = await edit(tx);

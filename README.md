@@ -176,6 +176,28 @@ repeating the same position does not count as watching.
 Positions come from the simulated 30-second player. Live delivery is still
 outstanding.
 
+### Video uploads
+
+Set `MATKA_BUNNY_LIBRARY_ID` and `MATKA_BUNNY_API_KEY` for one Bunny Stream
+library and the staff panel replaces the simulated upload with a real one. Use a
+separate private library for each environment. Without both values nothing is
+sent to Bunny.
+
+In the Library, choose **Add video** or **Add trailer**, then pick a file. The
+server creates a Bunny video named after the asset ID, links it to the asset and
+signs an upload for that video only. The browser sends the file straight to
+Bunny with [resumable uploads](https://bunny.net/docs/stream/tus-resumable-uploads)
+and never sees the API key. Lost connections retry by themselves. To continue
+after a pause or reload, choose the same file again. A failed video is replaced by
+a new one, and the failed one stays in Bunny for inspection.
+
+Uploading to a live or scheduled title also needs `publish.write`, because its
+video becomes available once processed. An approved title returns to draft.
+
+`apps/web/uploads.test.mjs` and `apps/web/upload-journey.test.mjs` run against a
+local stand-in for Bunny in `fake-bunny.mjs`. No upload to Bunny itself has been
+made yet ([issue 13](https://github.com/Matkaott/Matkaott/issues/13)).
+
 ### Release check
 
 `apps/web/release.test.mjs` (in `test:db`) walks a series, a film, a short film and their trailers through a scheduled release, a scheduled homepage, a rollback and a withdrawal, checking every place a viewer could meet them. `apps/web/home-journey.test.mjs` (in `test:browser`) draws all eight homepage layouts at 320, 390, 768 and 1366 pixels. A release announced as coming soon shows its artwork before it can be watched.
@@ -226,8 +248,9 @@ use `Cache-Control: no-store`.
   limit, offset and nextOffset. Pass nextOffset as offset until it is null.
   Defaults are 20 and 0. Supply each parameter once using unsigned decimal
   integers, with a limit of 1–100. Only signed-in viewers can see prices.
-- `POST /api/v1/admin/uploads` checks the media.upload permission. Authorized
-  requests receive 503 until the upload provider is connected. Caller-supplied
+- `POST /api/v1/admin/uploads` with `{"assetId":"…"}` needs the media.upload
+  permission. It returns 503 until Bunny is configured, then a one-hour signature
+  for that asset's video. See [Video uploads](#video-uploads). Caller-supplied
   roles have no authority.
 
 Handled errors use `{"error":{"code":"INVALID_REQUEST"}}`. Correct invalid
@@ -343,7 +366,7 @@ After building, run `pnpm --filter @matka/worker start` with the same runtime DA
 
 Manual rows also accept comma-separated catalogue UUIDs. The signed-in home API rechecks current India rights, published state, India availability, the U rating and a ready non-trailer asset on every request, including after a restore. Historical layouts retain their original selection rules. The development viewer refreshes on focus. Numeric sample IDs and prototype artwork are for development only.
 
-In the development Library, editors with `media.upload` can select a local video on a pending title, episode or trailer asset. Start the simulated upload, pause or simulate failure, then resume or retry. After reloading the same tab, reselect the same file to restore its checkpoint. Preview plays the local file after simulated encoding. No media is uploaded, and the simulation never marks a catalogue asset ready.
+Without a configured video library, development editors with `media.upload` can select a local video on a pending title, episode or trailer asset. Start the simulated upload, pause or simulate failure, then resume or retry. After reloading the same tab, reselect the same file to restore its checkpoint. Preview plays the local file after simulated encoding. No media is uploaded, and the simulation never marks a catalogue asset ready.
 
 ### Subscriber browser regression
 
