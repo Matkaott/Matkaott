@@ -1524,3 +1524,14 @@ body:has(.matkaViewer){margin:0}
     stroke-dashoffset: 0;
   }
 }
+
+.matkaTrailer {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin-bottom: 24px;
+}
+.matkaTrailer h3,
+.matkaTrailer p {
+  margin: 0;
+}

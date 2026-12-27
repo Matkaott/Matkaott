@@ -19,6 +19,7 @@ import {
 } from "./sample-catalogue";
 import s from "./Discovery.module.css";
 import DemoPlayer, { type Episode, type Series } from "./DemoPlayer";
+import Trailer from "./Trailer";
 import { useTitleDetail } from "./useTitleDetail";
 import { useTitleSearch } from "./useTitleSearch";
 import { useViewerLists } from "./useViewerLists";
@@ -310,6 +311,8 @@ function Details({ title, actions, notice, close, live }: DetailsProps) {
         )}
         {status !== "missing" && <Save title={title} actions={actions} />}
       </div>
+      {/* Starting the programme removes the trailer, so the two never play together. */}
+      {detail?.trailer && !watching && <Trailer key={detail.id} titleId={detail.id} />}
       {notice && <p role="status">{notice}</p>}
       {(detail?.cast ?? title.cast).length > 0 && (
         <div className={s.actions}>
