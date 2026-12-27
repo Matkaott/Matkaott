@@ -1,14 +1,26 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import s from "./Trailer.module.css";
 
 // Nothing loads until the viewer asks, and closing removes the video.
 export default function Trailer({ titleId }: { titleId: string }) {
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
+  const watch = useRef<HTMLButtonElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  const moved = useRef(false);
+  // Each button replaces the other, so focus follows rather than falling to the page.
+  useEffect(() => {
+    if (moved.current) (open ? close : watch).current?.focus();
+  }, [open]);
+  function show(next: boolean) {
+    moved.current = true;
+    setFailed(false);
+    setOpen(next);
+  }
   if (!open)
     return (
-      <button type="button" className={s.button} onClick={() => setOpen(true)}>
+      <button ref={watch} type="button" className={s.button} onClick={() => show(true)}>
         ▶ Watch trailer
       </button>
     );
@@ -29,15 +41,15 @@ export default function Trailer({ titleId }: { titleId: string }) {
           <track kind="captions" srcLang="en" label="English" src="/demo.vtt" />
         </video>
       )}
-      {failed && <p role="alert">This trailer is unavailable. Please try again.</p>}
-      <button
-        type="button"
-        className={s.button}
-        onClick={() => {
-          setOpen(false);
-          setFailed(false);
-        }}
-      >
+      {failed && (
+        <>
+          <p role="alert">This trailer is unavailable.</p>
+          <button type="button" className={s.button} onClick={() => setFailed(false)}>
+            Try again
+          </button>
+        </>
+      )}
+      <button ref={close} type="button" className={s.button} onClick={() => show(false)}>
         Close trailer
       </button>
     </div>

@@ -46,24 +46,50 @@ test("viewers signed in by OTP watch approved trailers without a plan", async (t
     await db.trailer.create({ data: { titleId: title.id, assetId: media.id, approvedForPreview: true, ...trailer } });
     return title;
   };
-  const code = async (response, status, expected) => {
-    assert.equal(response.status, status);
+  const offered = async (id) =>
+    (await (await fetch(`${base}/api/v1/titles/${id}`, { headers: { cookie } })).json()).trailer;
+  const code = async (response, status, expected, message) => {
+    assert.equal(response.status, status, message);
     assert.deepEqual(await response.json(), { error: { code: expected } });
   };
 
   await t.test("streams the clip privately and offers the latest trailer", async () => {
     await add();
-    const film = await add();
+    // Dated ahead, so trailers that other test files add cannot be newer.
+    const film = await add({ trailer: { updatedAt: at(5 * hour) } });
     const response = await video(film.id);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("content-type"), "video/webm");
     assert.equal(response.headers.get("cache-control"), "private, no-store");
     assert.ok((await response.arrayBuffer()).byteLength > 1000);
-    assert.deepEqual(await featured(), { titleId: film.id, name: film.name, rating: "U", descriptors: ["Peril"] });
+    assert.equal(await offered(film.id), true);
+    assert.deepEqual(await featured(), {
+      titleId: film.id, name: film.name, rating: "U", advice: null, descriptors: ["Peril"],
+    });
+  });
+
+  await t.test("serves the byte ranges a video element asks for", async () => {
+    const film = await add();
+    const whole = new Uint8Array(await (await video(film.id)).arrayBuffer());
+    const size = whole.byteLength;
+    for (const [range, start, end] of [
+      ["bytes=0-1", 0, 1], ["bytes=100-", 100, size - 1], ["bytes=-10", size - 10, size - 1],
+      [`bytes=0-${size + 100}`, 0, size - 1],
+    ]) {
+      const response = await video(film.id, { cookie, range });
+      assert.equal(response.status, 206, range);
+      assert.equal(response.headers.get("content-range"), `bytes ${start}-${end}/${size}`);
+      assert.equal(response.headers.get("accept-ranges"), "bytes");
+      assert.deepEqual(new Uint8Array(await response.arrayBuffer()), whole.slice(start, end + 1), range);
+    }
+    const past = await video(film.id, { cookie, range: `bytes=${size}-` });
+    assert.equal(past.status, 416);
+    assert.equal(past.headers.get("content-range"), `bytes */${size}`);
   });
 
   await t.test("omits restricted titles and trailers that are not approved and ready", async () => {
-    const shown = await add();
+    // Newer than anything else that may be offered, and older than every hidden one.
+    const shown = await add({ trailer: { updatedAt: at(10 * hour) } });
     const hidden = [];
     for (const data of [
       { state: "DRAFT" }, { state: "SCHEDULED", publishAt: at(hour) }, { state: "WITHDRAWN" },
@@ -74,7 +100,7 @@ test("viewers signed in by OTP watch approved trailers without a plan", async (t
       { asset: { state: "PROCESSING" } },
       // Only the simulated media can be delivered until signed streaming exists.
       { asset: { providerLibraryId: "bunny-live" } },
-    ]) hidden.push([await add(data), data]);
+    ]) hidden.push([await add({ ...data, trailer: { updatedAt: at(20 * hour), ...data.trailer } }), data]);
     for (const [title, data] of hidden) await code(await video(title.id), 404, "NOT_FOUND", JSON.stringify(data));
     await code(await video(randomUUID()), 404, "NOT_FOUND");
     await code(await video("nope"), 400, "INVALID_REQUEST");
@@ -88,6 +114,7 @@ test("viewers signed in by OTP watch approved trailers without a plan", async (t
     try {
       await code(await video(film.id), 404, "NOT_FOUND");
       assert.equal(await featured(), null);
+      assert.equal(await offered(film.id), false);
     } finally {
       process.env.MATKA_ENV = environment;
     }

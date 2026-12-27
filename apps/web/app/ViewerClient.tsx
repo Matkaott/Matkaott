@@ -5,7 +5,7 @@ import "./viewer.css";
 import Discovery from "./Discovery";
 import Trailer from "./Trailer";
 import { catalogue } from "./sample-catalogue";
-import { homeResponse, type FeaturedTrailer, type HomeResponse } from "@matka/contracts/v1";
+import { featuredTrailerResponse, homeResponse, type FeaturedTrailer, type HomeResponse } from "@matka/contracts/v1";
 
 type Stage = "login" | "otp" | "replace" | "plans" | "checkout" | "pending" | "failed" | "receipt" | "home";
 type Device = { id: string; label: string; signedInAt: string; lastSeenAt?: string; current?: boolean };
@@ -357,8 +357,9 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
     if (stage !== "plans") return;
     let current = true;
     // The trailer is optional, so a failure just leaves the plans on their own.
-    void requestJson<{ trailer?: FeaturedTrailer | null }>("/api/v1/trailers").then((result) => {
-      if (current) setTrailer(result.ok ? (result.data.trailer ?? null) : null);
+    void requestJson<unknown>("/api/v1/trailers").then((result) => {
+      const response = featuredTrailerResponse.safeParse(result.data);
+      if (current) setTrailer(result.ok && response.success ? response.data.trailer : null);
     });
     return () => {
       current = false;
@@ -855,7 +856,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
           {!checkout && trailer && (
             <section className="matkaTrailer" aria-label={`Trailer for ${trailer.name}`}>
               <h3>{trailer.name}</h3>
-              <p>{[trailer.rating, ...trailer.descriptors].join(" · ")}</p>
+              <p>{[trailer.rating, trailer.advice, ...trailer.descriptors].filter(Boolean).join(" · ")}</p>
               <Trailer key={trailer.titleId} titleId={trailer.titleId} />
             </section>
           )}

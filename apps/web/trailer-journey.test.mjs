@@ -73,6 +73,17 @@ test("a signed-in viewer chooses to watch a trailer before and after subscribing
   const preview = visitor.page.getByRole("region", { name: `Trailer for ${name}` });
   await preview.getByText("U · Peril").waitFor();
   await watch(visitor, preview, "trailer-plans-390");
+  // Closing returns keyboard users to where they were.
+  const again = preview.getByRole("button", { name: "Watch trailer" });
+  assert.equal(await again.evaluate((el) => el === document.activeElement), true);
+
+  // A clip that fails to load can be retried in place.
+  await visitor.page.route("**/trailer", (route) => route.abort());
+  await again.click();
+  await preview.getByRole("alert").waitFor();
+  await visitor.page.unroute("**/trailer");
+  await preview.getByRole("button", { name: "Try again" }).click();
+  await playing(preview.locator("video"));
 
   const subscriber = await open(true);
   const { page } = subscriber;

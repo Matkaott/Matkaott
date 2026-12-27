@@ -108,9 +108,13 @@ test("My List and Continue watching follow a subscriber between devices", { time
   assert.equal(await row(phone).count(), 0);
 
   // Watching again brings the title back without reloading the page.
+  // Starting the programme removes the trailer, so the two never play together.
+  await details.getByRole("button", { name: "Watch trailer" }).click();
+  await details.getByRole("button", { name: "Close trailer" }).waitFor();
   await details.getByRole("button", { name: "Resume episode 1, First light" }).click();
   const player = phone.getByRole("dialog", { name: "Between Horizons" }).filter({ hasText: "Close player" });
   await player.getByRole("button", { name: "Pause" }).waitFor();
+  assert.equal(await phone.getByRole("button", { name: "Close trailer" }).count(), 0);
   // Playback starts from 15 seconds. It has to move on to count as watching.
   await player.getByText(/0:(1[7-9]|2\d) \/ 0:30/).waitFor();
   await player.getByRole("button", { name: "Close player" }).click();

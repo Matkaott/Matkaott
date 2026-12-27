@@ -163,7 +163,7 @@ export const titleDetail = titleCard.extend({
       ),
     }),
   ),
-  // An approved trailer is ready. Trailer playback is a separate feature.
+  // An approved trailer can be played from /api/v1/titles/{id}/trailer.
   trailer: z.boolean(),
   // The viewer has paid access and has declared their age, so playback is allowed.
   canPlay: z.boolean(),
@@ -186,7 +186,13 @@ export const watchlistResponse = z.strictObject({
 // The trailer offered above the plans, with its classification to show before playback.
 export const featuredTrailerResponse = z.strictObject({
   trailer: z
-    .strictObject({ titleId: z.uuid(), name: z.string(), rating: z.string(), descriptors: z.array(z.string()) })
+    .strictObject({
+      titleId: z.uuid(),
+      name: z.string(),
+      rating: z.string(),
+      advice: z.string().nullable(),
+      descriptors: z.array(z.string()),
+    })
     .nullable(),
 });
 export type FeaturedTrailer = NonNullable<z.infer<typeof featuredTrailerResponse>["trailer"]>;
