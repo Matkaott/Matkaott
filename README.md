@@ -176,6 +176,12 @@ repeating the same position does not count as watching.
 Positions come from the simulated 30-second player. Live delivery is still
 outstanding.
 
+### Release check
+
+`apps/web/release.test.mjs` (in `test:db`) walks a series, a film, a short film and their trailers through a scheduled release, a scheduled homepage, a rollback and a withdrawal, checking every place a viewer could meet them. `apps/web/home-journey.test.mjs` (in `test:browser`) draws all eight homepage layouts at 320, 390, 768 and 1366 pixels. A release announced as coming soon shows its artwork before it can be watched.
+
+Still open before launch: approved artwork, signed video delivery, and a check on Safari and real phones.
+
 ### Trailers
 
 A viewer signed in by OTP can watch a trailer without a plan or age declaration.
