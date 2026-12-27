@@ -202,8 +202,11 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
     } finally {
       const current = lease.current;
       clearLease();
-      if (current) await post("stop", credentials(current));
-      onStopped?.();
+      try {
+        if (current) await post("stop", credentials(current));
+      } finally {
+        onStopped?.();
+      }
     }
   }
 
@@ -248,8 +251,14 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
     if (document.fullscreenElement) void document.exitFullscreen();
     video.current?.pause();
     dialog.current?.close();
-    enqueue(stop);
-    onClose?.();
+    // Unmounting releases the lease at once, so report the close only after the last save.
+    enqueue(async () => {
+      try {
+        await stop();
+      } finally {
+        onClose?.();
+      }
+    });
   }
 
   // Starting on the next task lets a discarded first mount cancel it, so only one start reaches the server.

@@ -226,7 +226,9 @@ type DetailsProps = { title: Title; actions: Actions; notice: string; close: () 
 function Details({ title, actions, notice, close, live }: DetailsProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [season, setSeason] = useState(1);
-  const [watching, setWatching] = useState<{ series: Series; first: Episode } | null>(null);
+  // The player closes only after its last save, so another may open before then.
+  const [watching, setWatching] = useState<{ id: number; series: Series; first: Episode } | null>(null);
+  const plays = useRef(0);
   const sample = typeof title.id === "number";
   // Staff previews show the card they already have. Signed-in viewers load the full record.
   const { detail, status, retry, refresh } = useTitleDetail(live && typeof title.id === "string" ? title.id : null);
@@ -240,13 +242,20 @@ function Details({ title, actions, notice, close, live }: DetailsProps) {
   const watch = (name: string, number: number, media: Playable, episodes: Episode[]) => {
     if (!detail) return;
     setWatching({
+      id: ++plays.current,
       series: { name: detail.name, rating: detail.rating, descriptors: detail.descriptors, episodes },
       first: { assetId: media.assetId, number, name, seconds: media.seconds },
     });
   };
   const verb = (media: Playable) => (media.seconds > 0 ? "Resume" : "Play");
   return (
-    <dialog className={s.detail} ref={dialog} aria-labelledby="sample-title" onClose={close}>
+    <dialog
+      className={s.detail}
+      ref={dialog}
+      aria-labelledby="sample-title"
+      // The player inside is a dialog too, and its close event reaches here.
+      onClose={(event) => event.target === event.currentTarget && close()}
+    >
       <button type="button" className={s.close} aria-label="Close details" onClick={() => dialog.current?.close()}>
         ×
       </button>
@@ -401,9 +410,10 @@ function Details({ title, actions, notice, close, live }: DetailsProps) {
       {(sample || !live) && <p>Development preview · Playback and trailers are unavailable.</p>}
       {watching && (
         <DemoPlayer
+          key={watching.id}
           title={watching.series}
           first={watching.first}
-          onClose={() => setWatching(null)}
+          onClose={() => setWatching((current) => (current === watching ? null : current))}
           onStopped={() => {
             refresh();
             actions.refresh();
@@ -561,12 +571,23 @@ export default function Discovery({
               ? "Search is unavailable. Please try again."
               : page === "Search" && live && found.loading
                 ? "Searching…"
+                : page === "My List" && live && lists.status !== "ready"
+                  ? lists.status === "failed"
+                    ? "Your list is unavailable. Please try again."
+                    : "Loading your list…"
                 : items.length
                   ? count
                   : page === "Search"
                     ? "No matches. Try a different title, cast member or genre."
                     : "Your list is empty. Add a title from its details."}
           </p>
+          {page === "My List" && live && lists.status === "failed" && (
+            <div className={s.actions}>
+              <button type="button" onClick={lists.refresh}>
+                Try again
+              </button>
+            </div>
+          )}
           <div className={s.grid}>
             {items.map((t) => (
               <Card key={t.id} title={t} open={open} />

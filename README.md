@@ -167,10 +167,14 @@ and `DELETE /api/v1/watchlist` read and change My List.
 
 `GET /api/v1/continue-watching` returns part-watched titles, latest first, with
 the percentage watched and, for a series, the episode to watch next. An item
-counts as finished at 95 per cent. A finished episode hands over to the next one,
-and a title with nothing left is left out. Reading needs paid access, and only
+counts as finished at 95 per cent. A finished episode hands over to the next
+unfinished one, and a title with nothing left is left out. Reading needs paid access, and only
 titles the viewer may still watch are listed. `DELETE` with `titleId` hides a
-title until it is watched again. The saved position is kept.
+title until it is watched again. The saved position is kept, and a player
+repeating the same position does not count as watching.
+
+Positions come from the simulated 30-second player. Live delivery is still
+outstanding.
 
 Live signed delivery, segmented adaptive streaming, watermark approval and
 age and territory policy approval remain outstanding.

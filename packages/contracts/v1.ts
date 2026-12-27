@@ -130,14 +130,15 @@ export const titleCard = z.strictObject({
   artwork: z.strictObject({ id: z.uuid(), alt: z.string() }).nullable(),
 });
 export type TitleCard = z.infer<typeof titleCard>;
+// How far through something is. 100 means finished. null while the running time is unknown.
+const percent = z.int().min(0).max(100).nullable();
 // Something the viewer can start: a film's main feature or one episode.
 const playable = z.strictObject({
   assetId: z.uuid(),
   minutes: z.int().positive().nullable(),
   // Where this viewer stopped last time, or 0.
   seconds: z.int().min(0),
-  // How far through that is. 100 means finished. null while the running time is unknown.
-  percent: z.int().min(0).max(100).nullable(),
+  percent,
 });
 export const titleDetail = titleCard.extend({
   genres: z.array(z.string()),
@@ -174,11 +175,14 @@ export const continueWatchingItem = z.strictObject({
   episode: z
     .strictObject({ season: z.int().positive(), number: z.int().positive(), name: z.string().nullable() })
     .nullable(),
-  percent: z.int().min(0).max(100).nullable(),
+  percent,
 });
 export type ContinueWatchingItem = z.infer<typeof continueWatchingItem>;
 export const continueWatchingResponse = z.strictObject({ items: z.array(continueWatchingItem) });
 export const hideContinueWatching = z.strictObject({ titleId: z.uuid() });
+export const watchlistResponse = z.strictObject({
+  items: z.array(z.strictObject({ titleId: z.uuid(), addedAt: z.iso.datetime() })),
+});
 export const searchLimit = 100;
 const text = z.string().trim().max(searchLimit).optional();
 // q matches part of a title, genre or cast name. genre and cast match one whole name.

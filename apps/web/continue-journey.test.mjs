@@ -111,6 +111,8 @@ test("My List and Continue watching follow a subscriber between devices", { time
   await details.getByRole("button", { name: "Resume episode 1, First light" }).click();
   const player = phone.getByRole("dialog", { name: "Between Horizons" }).filter({ hasText: "Close player" });
   await player.getByRole("button", { name: "Pause" }).waitFor();
+  // Playback starts from 15 seconds. It has to move on to count as watching.
+  await player.getByText(/0:(1[7-9]|2\d) \/ 0:30/).waitFor();
   await player.getByRole("button", { name: "Close player" }).click();
   await until(async () => (await db.playbackLease.count({ where: { accountId: account.id } })) === 0);
   await details.getByRole("button", { name: "✓ In My List" }).click();
@@ -119,6 +121,15 @@ test("My List and Continue watching follow a subscriber between devices", { time
   await phone.getByText("Your list is empty. Add a title from its details.").waitFor();
   await tab(phone, "Home");
   await row(phone).getByText("S1 E1 · First light").waitFor();
+
+  // A list that fails to load is not shown as empty.
+  await phone.route("**/api/v1/watchlist", (route) => route.abort());
+  await phone.reload();
+  await tab(phone, "My List");
+  await phone.getByText("Your list is unavailable. Please try again.").waitFor();
+  await phone.unroute("**/api/v1/watchlist");
+  await phone.getByRole("button", { name: "Try again" }).click();
+  await phone.getByText("Your list is empty. Add a title from its details.").waitFor();
 
   // Leave the homepage as other tests and local development expect it.
   await publish(original);

@@ -105,16 +105,20 @@ export async function searchTitles(
   };
 }
 
+// The asset a title or episode plays, with where this viewer stopped in it.
+export const viewerMedia = (profileId: string) =>
+  ({
+    where: readyAsset,
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: 1,
+    select: { id: true, durationSeconds: true, progress: { where: { profileId }, select: { seconds: true } } },
+  }) satisfies Prisma.PlayableAssetFindManyArgs;
+
 // One available title with what this viewer may do with it. Null when the title is not available.
 export async function titleDetail(
   db: Prisma.TransactionClient, accountId: string, id: string, time = new Date(),
 ): Promise<TitleDetail | null> {
-  const media = {
-    where: readyAsset,
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    take: 1,
-    select: { id: true, durationSeconds: true, progress: { where: { profileId: accountId }, select: { seconds: true } } },
-  } satisfies Prisma.PlayableAssetFindManyArgs;
+  const media = viewerMedia(accountId);
   const title = await db.title.findFirst({
     where: { ...availableAt(time), id },
     select: {

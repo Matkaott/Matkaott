@@ -111,6 +111,51 @@ test("viewers continue watching across devices and can hide a title", async (t) 
     assert.deepEqual(await list(account.phone), []);
   });
 
+  await t.test("skips episodes already finished and keeps a restarted one", async () => {
+    const account = await viewer();
+    const show = await series();
+    const [first, second, third] = show.assets;
+    const next = async () => (await list(account.phone)).map(({ episode, percent }) => [episode.season, episode.number, percent]);
+    await watched(account.id, second, 100, 3000);
+    await watched(account.id, first, 100, 2000);
+    assert.deepEqual(await next(), [[2, 1, 0]]);
+    await watched(account.id, third, 100, 1500);
+    await watched(account.id, first, 100, 1000);
+    assert.deepEqual(await next(), []);
+    // Starting an episode again puts it back at the front, not an older one.
+    await watched(account.id, second, 30, 800);
+    await watched(account.id, first, 0, 500);
+    assert.deepEqual(await next(), [[1, 1, 0]]);
+  });
+
+  await t.test("stays hidden while a player only repeats the same position", async () => {
+    const account = await viewer();
+    await db.ageDeclaration.create({ data: { accountId: account.id, copyVersion: "age-v1", declared: true } });
+    const { id, assetId } = await film();
+    const play = async (action, body) => {
+      const response = await fetch(`${base}/api/v1/playback/${action}`, {
+        method: "POST",
+        headers: { cookie: account.phone, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      assert.ok(response.ok, action);
+      return response.json();
+    };
+    const { generation, token } = await play("sessions", { assetId });
+    const save = (seconds) => play("progress", { generation, token, seconds });
+    // Opening a title without watching any of it records nothing.
+    await save(0);
+    assert.equal(await db.viewingProgress.count({ where: { profileId: account.id } }), 0);
+    await save(120);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal((await send(account.laptop, "DELETE", { titleId: id })).status, 204);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await save(120);
+    assert.deepEqual(await list(account.laptop), []);
+    await save(130);
+    assert.deepEqual((await list(account.laptop)).map((item) => item.titleId), [id]);
+  });
+
   await t.test("leaves out titles the viewer may no longer watch", async () => {
     const account = await viewer();
     const withdrawn = await film({ state: "WITHDRAWN" });

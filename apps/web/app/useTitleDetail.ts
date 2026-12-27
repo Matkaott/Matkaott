@@ -20,7 +20,11 @@ export function useTitleDetail(id: string | null) {
         setState({ id, detail: titleDetail.parse(await response.json()), status: "ready" });
       })
       .catch(() => {
-        if (!abort.signal.aborted) setState({ id, detail: null, status: "failed" });
+        if (abort.signal.aborted) return;
+        // A failed refresh keeps the details already on screen.
+        setState((previous) =>
+          previous?.id === id && previous.status === "ready" ? previous : { id, detail: null, status: "failed" },
+        );
       });
     return () => abort.abort();
   }, [id, attempt]);
