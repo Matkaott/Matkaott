@@ -21,4 +21,5 @@ export {
   titleTopic,
   withdrawExpiredTitle,
 } from "./title.js";
+export { claimVideoChecks, reportVideo } from "./asset.js";
 export { editorHome, homeTopic, planHome, publishHome, saveHome } from "./home.js";

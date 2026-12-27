@@ -3,7 +3,7 @@
     "@matka/database#generate": { "outputs": ["src/generated/**"] },
     "@matka/database#build": { "dependsOn": ["generate"], "outputs": ["dist/**"] },
     "@matka/database#typecheck": { "dependsOn": ["generate"] },
-    "dev": { "passThroughEnv": ["MATKA_ENV", "DATABASE_URL", "MATKA_MOCK_OTP", "MATKA_TEST_PAYMENT_SECRET", "MATKA_MAX_PREPAID_DAYS", "MATKA_BUNNY_LIBRARY_ID", "MATKA_BUNNY_API_KEY"], "dependsOn": ["^build"], "cache": false, "persistent": true },
+    "dev": { "passThroughEnv": ["MATKA_ENV", "DATABASE_URL", "MATKA_MOCK_OTP", "MATKA_TEST_PAYMENT_SECRET", "MATKA_MAX_PREPAID_DAYS", "MATKA_BUNNY_LIBRARY_ID", "MATKA_BUNNY_API_KEY", "MATKA_BUNNY_READ_ONLY_KEY"], "dependsOn": ["^build"], "cache": false, "persistent": true },
     "build": { "dependsOn": ["^build"], "outputs": ["dist/**", ".next/**", "!.next/cache/**"] },
     "typecheck": { "dependsOn": ["^build"] },
     "test": { "passThroughEnv": ["MATKA_ENV"], "dependsOn": ["build"], "cache": false }

@@ -76,6 +76,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@matka/bunny':
+        specifier: workspace:*
+        version: link:../../packages/bunny
       '@matka/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts

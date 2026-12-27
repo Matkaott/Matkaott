@@ -3,64 +3,167 @@ import { createHmac, randomUUID } from "node:crypto";
 import { test } from "node:test";
 
 import { fixtureDb } from "../../packages/database/fixtures.mjs";
+import { fakeBunny } from "./fake-bunny.mjs";
 import { webServer } from "./test-server.mjs";
 
 const secret = randomUUID();
 assert.equal(process.env.MATKA_ENV, "development");
 process.env.MATKA_TEST_BUNNY_SECRET = secret;
 
-function headers(body, signature = createHmac("sha256", secret).update(body).digest("hex")) {
-  return {
-    "Content-Type": "application/json",
-    "X-BunnyStream-Signature": signature,
-  };
-}
+const sign = (body, key = secret) => ({
+  "Content-Type": "application/json",
+  "X-BunnyStream-Signature-Version": "v1",
+  "X-BunnyStream-Signature-Algorithm": "hmac-sha256",
+  "X-BunnyStream-Signature": createHmac("sha256", key).update(body).digest("hex"),
+});
+const newAsset = async (library, video, data = {}) => {
+  const title = await fixtureDb.title.create({ data: { name: "Bunny callback test", format: "MOVIE" } });
+  return fixtureDb.playableAsset.create({
+    data: { titleId: title.id, providerLibraryId: library, providerVideoId: video, ...data },
+  });
+};
+const read = (id) => fixtureDb.playableAsset.findUniqueOrThrow({ where: { id }, include: { title: true } });
 
 test("verified Bunny callbacks reconcile encoding without publishing", async (t) => {
   const base = await webServer(t);
-  const library = `library-${randomUUID()}`;
-  const video = `video-${randomUUID()}`;
-  const finishedId = randomUUID();
-  const processingId = randomUUID();
-  const failedId = randomUUID();
-  const title = await fixtureDb.title.create({ data: { name: "Bunny callback test", format: "MOVIE" } });
-  const asset = await fixtureDb.playableAsset.create({
-    data: { titleId: title.id, providerLibraryId: library, providerVideoId: video },
+  const post = (body, headers = sign(body)) =>
+    fetch(`${base}/api/v1/bunny/callbacks`, { method: "POST", headers, body });
+  // The body Bunny documents, with its numeric library and extra fields.
+  const library = Math.floor(Math.random() * 1e9) + 1;
+  const event = (VideoGuid, Status, second, extra = {}) => JSON.stringify({
+    IsLiveStreamWebhook: false, VideoLibraryId: library, VideoGuid, Status, EventId: randomUUID(),
+    Timestamp: `2026-10-01T12:30:${String(second).padStart(2, "0")}.1234567Z`, ...extra,
   });
-  const post = (body, signature) => fetch(`${base}/api/v1/bunny/callbacks`, {
-    method: "POST",
-    headers: headers(body, signature),
-    body,
-  });
-  const finished = JSON.stringify({ VideoLibraryId: library, VideoGuid: video, Status: 3, EventId: finishedId });
-  assert.equal((await post(finished, "bad-signature")).status, 403);
+  const send = async (...args) => {
+    const result = await post(event(...args));
+    assert.equal(result.status, 200);
+    return result.json();
+  };
 
-  assert.equal((await post(`${finished} `, headers(finished)["X-BunnyStream-Signature"])).status, 403);
-  const ready = await post(`{\n  "VideoLibraryId":"${library}",\n  "VideoGuid":"${video}",\n  "Status":3,\n  "EventId":"${finishedId}"\n}`);
-  assert.equal(ready.status, 200);
-  assert.equal((await ready.json()).state, "READY");
-  assert.equal((await fixtureDb.title.findUniqueOrThrow({ where: { id: title.id } })).state, "DRAFT");
-
-  const duplicate = await post(finished);
-  assert.equal((await duplicate.json()).duplicate, true);
-
-  const oldProcessing = JSON.stringify({ VideoLibraryId: library, VideoGuid: video, Status: 2, EventId: processingId });
-  const outOfOrder = await post(oldProcessing);
-  assert.equal(outOfOrder.status, 200);
-  assert.deepEqual(await outOfOrder.json(), {
-    eventId: processingId,
-    assetId: asset.id,
-    state: "READY",
-    duplicate: false,
-    outOfOrder: true,
+  await t.test("only an exact signed body is read", async () => {
+    const video = randomUUID();
+    const asset = await newAsset(String(library), video);
+    const body = event(video, 3, 1);
+    for (const headers of [
+      {}, sign(body, "another key"), sign(`${body} `),
+      { ...sign(body), "X-BunnyStream-Signature": "bad-signature" },
+      { ...sign(body), "X-BunnyStream-Signature-Version": "v2" },
+      { ...sign(body), "X-BunnyStream-Signature-Algorithm": "none" },
+    ]) assert.equal((await post(body, headers)).status, 403);
+    assert.equal((await post("not json")).status, 400);
+    assert.equal((await post(event(video, 3, 1, { Timestamp: "yesterday" }))).status, 400);
+    assert.equal((await read(asset.id)).state, "PENDING");
   });
 
-  const lateFailure = await post(JSON.stringify({ VideoLibraryId: library, VideoGuid: video, Status: 5, EventId: failedId }));
-  assert.equal((await lateFailure.json()).state, "READY");
-  assert.equal(await fixtureDb.providerEvent.count({ where: { provider: "bunny", eventId: { in: [finishedId, processingId, failedId] } } }), 3);
-  assert.equal((await fixtureDb.playableAsset.findUniqueOrThrow({ where: { id: asset.id } })).state, "READY");
-  assert.equal((await fixtureDb.title.findUniqueOrThrow({ where: { id: title.id } })).state, "DRAFT");
-  process.env.MATKA_ENV = "production";
-  t.after(() => { process.env.MATKA_ENV = "development"; });
-  assert.equal((await post(finished)).status, 403);
+  await t.test("a finished video is ready once and its title stays a draft", async () => {
+    const video = randomUUID();
+    const asset = await newAsset(String(library), video);
+    assert.equal((await send(video, 6, 1)).state, "UPLOADING");
+    const finished = event(video, 3, 9);
+    assert.deepEqual(await (await post(finished)).json(), {
+      eventId: JSON.parse(finished).EventId, assetId: asset.id, state: "READY", duplicate: false, outOfOrder: false,
+    });
+    assert.equal((await (await post(finished)).json()).duplicate, true);
+    const reused = JSON.stringify({ ...JSON.parse(finished), Status: 5 });
+    assert.equal((await post(reused)).status, 400, "an event ID cannot change its meaning");
+
+    const late = await send(video, 2, 5);
+    assert.deepEqual([late.state, late.outOfOrder], ["READY", true]);
+    assert.equal((await send(video, 5, 20)).state, "READY", "a later failure does not take it down");
+    assert.equal((await send(video, 33, 21, { Reason: "Title" })).outOfOrder, false, "unrelated news is accepted");
+    const saved = await read(asset.id);
+    assert.deepEqual([saved.state, saved.title.state, saved.title.revision], ["READY", "DRAFT", 1]);
+    const stored = await fixtureDb.providerEvent.findFirstOrThrow({ where: { eventId: JSON.parse(finished).EventId } });
+    assert.deepEqual(Object.keys(stored.payload).sort(), ["EventId", "Status", "Timestamp", "VideoGuid", "VideoLibraryId"]);
+
+    assert.equal((await send(video, 32, 30)).state, "FAILED", "a deleted video cannot be offered");
+  });
+
+  await t.test("a failure can be followed by a newer success, but not undone by an older event", async () => {
+    const video = randomUUID();
+    const asset = await newAsset(String(library), video);
+    assert.equal((await send(video, 8, 10)).state, "FAILED");
+    const late = await send(video, 1, 5);
+    assert.deepEqual([late.state, late.outOfOrder], ["FAILED", true]);
+    assert.equal((await send(video, 7, 15)).state, "PROCESSING");
+    assert.equal((await send(video, 3, 16)).state, "READY");
+    await fixtureDb.playableAsset.update({ where: { id: asset.id }, data: { state: "WITHDRAWN" } });
+    assert.equal((await send(video, 3, 17)).state, "WITHDRAWN");
+  });
+
+  await t.test("a video nothing uses leaves no trace", async () => {
+    const body = event(randomUUID(), 3, 1);
+    assert.equal((await post(body)).status, 400);
+    assert.equal(await fixtureDb.providerEvent.count({ where: { eventId: JSON.parse(body).EventId } }), 0);
+  });
+
+  await t.test("outside development only the library's own key is accepted", async (t) => {
+    t.after(() => {
+      process.env.MATKA_ENV = "development";
+      delete process.env.MATKA_BUNNY_READ_ONLY_KEY;
+    });
+    const video = randomUUID();
+    await newAsset(String(library), video);
+    const body = event(video, 3, 1);
+    process.env.MATKA_ENV = "production";
+    assert.equal((await post(body)).status, 403);
+    process.env.MATKA_BUNNY_READ_ONLY_KEY = "library-read-only-key";
+    assert.equal((await post(body)).status, 403);
+    assert.equal((await post(body, sign(body, "library-read-only-key"))).status, 200);
+  });
+});
+
+test("the worker catches up with Bunny when callbacks are lost", async (t) => {
+  const { runVideoReconciliation } = await import("../worker/dist/video.js");
+  const { db } = await import("@matka/database");
+  t.after(() => Promise.all([db.$disconnect(), fixtureDb.$disconnect()]));
+  await runVideoReconciliation(); // Does nothing until a library is configured.
+  const bunny = await fakeBunny(t);
+  const add = async (status, length = 0, data = {}) => {
+    const guid = randomUUID();
+    if (status !== null) bunny.videos.set(guid, { guid, status, length });
+    return newAsset(bunny.library, guid, data);
+  };
+  const waiting = await add(0);
+  const encoding = await add(3);
+  const finished = await add(4, 95, { state: "PROCESSING" });
+  const failed = await add(5, 0, { state: "PROCESSING" });
+  const missing = await add(null, 0, { state: "UPLOADING" });
+  const untimed = await add(4, 40, { state: "READY" });
+  const withdrawn = await add(4, 40, { state: "WITHDRAWN" });
+  const summary = async (asset) => {
+    const { state, durationSeconds, title } = await read(asset.id);
+    assert.equal(title.state, "DRAFT");
+    return [state, durationSeconds];
+  };
+
+  await runVideoReconciliation();
+  assert.deepEqual(await summary(waiting), ["PENDING", null]);
+  assert.deepEqual(await summary(encoding), ["PROCESSING", null]);
+  assert.deepEqual(await summary(finished), ["READY", 95]);
+  assert.deepEqual(await summary(failed), ["FAILED", null]);
+  assert.deepEqual(await summary(missing), ["FAILED", null]);
+  assert.deepEqual(await summary(untimed), ["READY", 40]);
+  assert.deepEqual(await summary(withdrawn), ["WITHDRAWN", null]);
+
+  // A slow provider must not hold up the worker's other duties once per video.
+  const slow = await Promise.all([add(3), add(3), add(3), add(3)]);
+  bunny.delay = 300;
+  const began = Date.now();
+  await runVideoReconciliation();
+  bunny.delay = 0;
+  assert.ok(Date.now() - began < 1000, "videos are asked about together");
+  for (const asset of slow) assert.deepEqual(await summary(asset), ["PROCESSING", null]);
+
+  // A video is asked about at most every five minutes.
+  bunny.videos.get(encoding.providerVideoId).status = 4;
+  bunny.videos.get(encoding.providerVideoId).length = 12;
+  await runVideoReconciliation();
+  assert.deepEqual(await summary(encoding), ["PROCESSING", null]);
+  const { providerCheckedAt } = await read(encoding.id);
+  await fixtureDb.playableAsset.update({
+    where: { id: encoding.id }, data: { providerCheckedAt: new Date(providerCheckedAt.getTime() - 301000) },
+  });
+  await runVideoReconciliation();
+  assert.deepEqual(await summary(encoding), ["READY", 12]);
 });

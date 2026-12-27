@@ -5,6 +5,7 @@ console.log(JSON.stringify(startupEvent("worker", process.env.MATKA_ENV)));
 if (process.env.DATABASE_URL) {
   const { runHomePublication } = await import("./home.ts");
   const { runTitlePublication, runTitleReconciliation } = await import("./title.ts");
+  const { runVideoReconciliation } = await import("./video.ts");
   const { setTimeout: delay } = await import("node:timers/promises");
   const queues = [
     ["home.publish", runHomePublication],
@@ -26,6 +27,11 @@ if (process.env.DATABASE_URL) {
       await runTitleReconciliation();
     } catch {
       console.error(JSON.stringify({ event: "title.reconcile.unavailable" }));
+    }
+    try {
+      await runVideoReconciliation();
+    } catch {
+      console.error(JSON.stringify({ event: "video.reconcile.unavailable" }));
     }
     await delay(5000);
   }

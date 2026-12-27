@@ -138,12 +138,12 @@ cannot outlive access, rights or the device session. A 409 on start identifies
 the active device. After confirmation, send its generation, the requested assetId
 and `confirmed: true` to `/api/v1/playback/transfer`. A stale generation cannot take over.
 
-POST simulated encoding events to `/api/v1/bunny/callbacks` with string fields
-`VideoLibraryId`, `VideoGuid`, `EventId` and numeric `Status`. Sign the exact body
-with HMAC-SHA256 using MATKA_TEST_BUNNY_SECRET and send the hex digest in
-X-BunnyStream-Signature. The test sets its own secret. The first terminal state
-wins and callbacks never change title publication. Real upload and provider
-reconciliation are pending.
+POST simulated encoding events to `/api/v1/bunny/callbacks` with the fields Bunny
+sends: `VideoLibraryId`, `VideoGuid`, `EventId`, numeric `Status` and `Timestamp`.
+Sign the exact body with HMAC-SHA256 using MATKA_TEST_BUNNY_SECRET and send the
+lowercase hex digest in X-BunnyStream-Signature, with
+X-BunnyStream-Signature-Version `v1` and X-BunnyStream-Signature-Algorithm
+`hmac-sha256`. The test sets its own secret. See [Video status](#video-status).
 
 With the disposable migration URL set, run `pnpm --filter @matka/web seed:playback`
 once. The browser test seeds this fixture automatically. Sign in and finish a
@@ -197,6 +197,23 @@ video becomes available once processed. An approved title returns to draft.
 `apps/web/uploads.test.mjs` and `apps/web/upload-journey.test.mjs` run against a
 local stand-in for Bunny in `fake-bunny.mjs`. No upload to Bunny itself has been
 made yet ([issue 13](https://github.com/Matkaott/Matkaott/issues/13)).
+
+### Video status
+
+Set `MATKA_BUNNY_READ_ONLY_KEY` to the library's read-only API key and point the
+library's webhook at `https://<host>/api/v1/bunny/callbacks`. Every callback is
+checked against its signature before it is read. Each event counts once. One that
+happened before the last applied event changes nothing, so late retries are safe.
+A ready video stays ready unless Bunny reports it deleted. Then the asset is marked
+failed, leaves the catalogue and accepts a new upload.
+
+With `MATKA_BUNNY_LIBRARY_ID` and `MATKA_BUNNY_API_KEY` set, the worker also asks
+Bunny about unfinished videos every five minutes, so a lost callback cannot leave
+one stuck. It fetches the running time once a video is ready. Neither route
+publishes a title.
+
+Both follow [Bunny's webhook format](https://bunny.net/docs/stream/webhooks) and are
+tested with a local stand-in. No callback from Bunny itself has been received yet.
 
 ### Release check
 

@@ -1,5 +1,5 @@
 // Server-only access to one Bunny Stream video library. Never import this from client code.
-import { createHash } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
 export type Library = { id: string; key: string; url: string };
@@ -37,4 +37,43 @@ export async function deleteVideo(library: Library, videoId: string) {
 export function signUpload({ id, key, url }: Library, videoId: string, expires: number) {
   const signature = createHash("sha256").update(`${id}${key}${expires}${videoId}`).digest("hex");
   return { endpoint: `${url}/tusupload`, libraryId: id, videoId, expires, signature };
+}
+
+export type Report = "UPLOADING" | "PROCESSING" | "READY" | "FAILED" | "DELETED";
+
+// Callback status codes. The rest concern captions and generated text.
+export function videoReport(status: number): Report | null {
+  if (status === 3) return "READY";
+  if (status === 5 || status === 8) return "FAILED";
+  if (status === 6) return "UPLOADING";
+  if (status === 32) return "DELETED";
+  return [0, 1, 2, 4, 7].includes(status) ? "PROCESSING" : null;
+}
+
+// The video API numbers its statuses differently from callbacks: here 4 is finished.
+// 0 means nothing was uploaded yet.
+function apiReport(status: number): Report | null {
+  if (status === 0) return null;
+  if (status === 4) return "READY";
+  return status === 5 || status === 6 ? "FAILED" : "PROCESSING";
+}
+
+export async function findVideo(library: Library, videoId: string) {
+  const result = await call(library, "GET", videoId);
+  if (result.status === 404) return { report: "DELETED" as const, seconds: 0 };
+  if (!result.ok) throw new Error(`Bunny refused a status check (${result.status})`);
+  const video = z.object({ status: z.int(), length: z.int() }).parse(await result.json());
+  return { report: apiReport(video.status), seconds: video.length };
+}
+
+// Bunny signs the exact body with the library's read-only key. Development may use a test
+// secret instead to simulate callbacks.
+export function verifiedCallback(headers: Headers, body: Uint8Array) {
+  const { MATKA_BUNNY_READ_ONLY_KEY, MATKA_TEST_BUNNY_SECRET, MATKA_ENV } = process.env;
+  const secret = MATKA_BUNNY_READ_ONLY_KEY || (MATKA_ENV === "development" && MATKA_TEST_BUNNY_SECRET);
+  const signature = headers.get("X-BunnyStream-Signature") ?? "";
+  if (!secret || !/^[a-f0-9]{64}$/.test(signature) ||
+      headers.get("X-BunnyStream-Signature-Version") !== "v1" ||
+      headers.get("X-BunnyStream-Signature-Algorithm") !== "hmac-sha256") return false;
+  return timingSafeEqual(createHmac("sha256", secret).update(body).digest(), Buffer.from(signature, "hex"));
 }

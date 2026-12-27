@@ -7,7 +7,7 @@ export async function fakeBunny(t) {
   const library = String(Math.floor(Math.random() * 1e9) + 1);
   const key = randomUUID();
   const videos = new Map();
-  const bunny = { library, key, videos, failCreate: false, cutAfter: 0, deleted: [] };
+  const bunny = { library, key, videos, failCreate: false, cutAfter: 0, deleted: [], delay: 0 };
 
   const server = createServer(async (request, response) => {
     const { method, url, headers } = request;
@@ -37,6 +37,7 @@ export async function fakeBunny(t) {
       }
       const video = videos.get(api[2]);
       if (!video) return reply(404);
+      if (bunny.delay) await new Promise((resolve) => setTimeout(resolve, bunny.delay));
       if (method === "GET") return reply(200, { "Content-Type": "application/json" }, video);
       videos.delete(api[2]);
       bunny.deleted.push(api[2]);

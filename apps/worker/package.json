@@ -9,6 +9,6 @@
     "test:db": "node --test jobs.test.mjs",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": { "@matka/contracts": "workspace:*", "@matka/database": "workspace:*" },
+  "dependencies": { "@matka/bunny": "workspace:*", "@matka/contracts": "workspace:*", "@matka/database": "workspace:*" },
   "devDependencies": { "@matka/typescript-config": "workspace:*" }
 }

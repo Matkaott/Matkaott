@@ -81,7 +81,7 @@ Viewers and staff are entirely separate identities with separate `__Host-` cooki
 
 ### Background jobs
 
-`Job` is a transactional outbox. Call `enqueue(tx, topic, key, payload)` in the same transaction as the business change, with a stable key for deduplication. Worker handlers go through `runNext` in `apps/worker/src/jobs.ts` and must do all writes with the supplied transaction, within Prisma's five-second limit. Failures retry after 30 seconds, up to five attempts. `home.publish` and `title.publish` have handlers today. The worker also reconciles titles while idle (`apps/worker/src/title.ts`).
+`Job` is a transactional outbox. Call `enqueue(tx, topic, key, payload)` in the same transaction as the business change, with a stable key for deduplication. Worker handlers go through `runNext` in `apps/worker/src/jobs.ts` and must do all writes with the supplied transaction, within Prisma's five-second limit. Failures retry after 30 seconds, up to five attempts. `home.publish` and `title.publish` have handlers today. The worker also reconciles titles and videos while idle (`apps/worker/src/title.ts`, `video.ts`). Every provider report about a video goes through `reportVideo` in `packages/database/src/asset.ts`.
 
 ## Gotchas
 

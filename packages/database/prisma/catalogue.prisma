@@ -114,6 +114,9 @@ model PlayableAsset {
   captions          Json?
   artwork           Json?
   durationSeconds   Int?
+  // When the newest applied provider report happened, and when we last asked for one.
+  providerEventAt   DateTime?  @db.Timestamptz(3)
+  providerCheckedAt DateTime?  @db.Timestamptz(3)
   createdAt         DateTime   @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime   @default(now()) @updatedAt @db.Timestamptz(3)
   trailers          Trailer[]
