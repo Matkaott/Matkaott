@@ -154,7 +154,9 @@ tab to test **Watch here**. The original player stops on its next lease check
 
 POST the current generation and token to `/api/v1/playback/progress` with whole
 `seconds`. The server derives the profile and asset from the session and lease.
-A new grant includes `resumeSeconds`. POST the same credentials to
+A new grant includes `resumeSeconds`, `durationSeconds` (null until the provider
+reports it) and `delivery`: `CLIP` for a built-in demo clip or `STREAM` for
+[signed streaming](#signed-streaming). For a clip, POST the same credentials to
 `/api/v1/playback/media` with numeric `quality` of 180 or 360 for a demo clip.
 The player buffers the full 30-second clip. Auto retries at 180p if 360p takes
 over 1.5 seconds. Previously buffered bytes cannot be revoked. The overlay
@@ -173,8 +175,8 @@ titles the viewer may still watch are listed. `DELETE` with `titleId` hides a
 title until it is watched again. The saved position is kept, and a player
 repeating the same position does not count as watching.
 
-Positions come from the simulated 30-second player. Live delivery is still
-outstanding.
+Positions come from the demo clips and from signed streams, both in development
+only.
 
 ### Video uploads
 
@@ -231,7 +233,19 @@ buffered, and a link already issued, last until that time even after a takeover.
 This works in development only. Live use waits for the age policy
 ([issue 11](https://github.com/Matkaott/Matkaott/issues/11)) and a test on a cleared
 title ([issue 13](https://github.com/Matkaott/Matkaott/issues/13)). Until then only
-`U` titles pass. The current player shows demo clips and does not use these links yet.
+`U` titles pass.
+
+The player streams every title that is not a demo clip, using the light build of
+[hls.js](https://github.com/video-dev/hls.js) (Apache-2.0), which loads only when a
+stream starts (about 120 KB compressed). It asks for a new link after each heartbeat and
+puts the newest token on every playlist and segment request, so a film plays on past any one
+link. Safari's built-in HLS cannot do that, so iPhones need iOS 17.1 or later. It
+loads at most about 30 seconds ahead. If the delivery network refuses a request, the
+player stops, says so and offers a retry. Streams have no captions yet.
+
+`apps/web/stream-journey.test.mjs` plays a synthetic clip in Chromium through a
+stand-in pull zone (`fake-stream.mjs`) that checks each link's signature and expiry.
+Nothing has been streamed from Bunny itself yet.
 
 ### Release check
 
@@ -250,7 +264,7 @@ only when the viewer asks for it.
 Only simulated `matka-demo` trailer assets can be delivered, in development, and
 every one plays the same demo clip. Signed delivery is still outstanding.
 
-Live signed delivery, segmented adaptive streaming, watermark approval and
+Live use of signed adaptive streaming, watermark approval and
 age and territory policy approval remain outstanding.
 
 ### Viewer and staff APIs

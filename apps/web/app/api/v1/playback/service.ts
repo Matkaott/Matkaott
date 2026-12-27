@@ -64,6 +64,8 @@ export async function playback(request: Request, action: string) {
       const access = await authorize(tx, accountId, assetId, session.expiresAt, now);
       if (!access) return denied();
       const { expiresAt, durationSeconds } = access;
+      // Built-in demo clips come through "media". Everything else is streamed from Bunny.
+      const delivery = access.providerLibraryId === "matka-demo" ? "CLIP" : "STREAM";
       if (op.action === "media") {
         const { providerLibraryId, providerVideoId } = access;
         if (providerLibraryId !== "matka-demo" || (providerVideoId !== "1" && providerVideoId !== "2")) return denied();
@@ -73,12 +75,12 @@ export async function playback(request: Request, action: string) {
         });
       }
       if (op.action === "stream") {
-        const delivery = bunnyDelivery();
-        if (!lease || !delivery || access.providerLibraryId !== delivery.libraryId || !access.providerVideoId)
+        const zone = bunnyDelivery();
+        if (!lease || !zone || access.providerLibraryId !== zone.libraryId || !access.providerVideoId)
           return denied();
         // A link cannot be called back, so it never outlives the lease it was given for.
         const until = new Date(Math.min(expiresAt.getTime(), lease.expiresAt.getTime()));
-        const url = signStream(delivery, access.providerVideoId, until);
+        const url = signStream(zone, access.providerVideoId, until);
         return reply(streamResponse.parse({ url, expiresAt: until.toISOString() }));
       }
       const item = { profileId: accountId, assetId };
@@ -103,7 +105,7 @@ export async function playback(request: Request, action: string) {
       const grant = { generation, token: token.value, expiresAt };
       if (op.action === "heartbeat") return reply(grant);
       const progress = await tx.viewingProgress.findUnique({ where: progressKey });
-      return reply({ ...grant, resumeSeconds: progress?.seconds ?? 0 }, 201);
+      return reply({ ...grant, resumeSeconds: progress?.seconds ?? 0, durationSeconds, delivery }, 201);
     });
   } catch {
     return apiError({ code: "UNAVAILABLE", retryAfterSeconds: 30 });

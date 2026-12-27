@@ -69,6 +69,7 @@ test("protected playback checks eligibility and serializes competing devices", a
   const i = results.findIndex(r => r.status === 201);
   const owner = devices[i], other = devices[1-i];
   const { generation, token, expiresAt } = results[i];
+  assert.deepEqual([results[i].durationSeconds, results[i].delivery], [60, "STREAM"]);
   assert.ok(token && new Date(expiresAt) <= future);
   assert.equal(results[1-i].generation, generation);
   assert.equal(results[1-i].token, undefined);
