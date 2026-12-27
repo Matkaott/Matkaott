@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { format } from "node:util";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -34,6 +35,7 @@ test("simultaneous requests share a cooldown and resends supersede old codes", a
 
   const rejectedPhone = `+918876${Math.floor(100000 + Math.random() * 900000)}`;
   const previousSms = process.env.MATKA_MOCK_SMS;
+  const failedPhones = [rejectedPhone];
   const output = [];
   const originals = { info: console.info, debug: console.debug, log: console.log, warn: console.warn, error: console.error };
   for (const method of Object.keys(originals)) console[method] = (...args) => output.push(format(...args));
@@ -64,12 +66,30 @@ test("simultaneous requests share a cooldown and resends supersede old codes", a
     const retried = await challenge(rejectedPhone);
     assert.equal(retried.status, 201);
     assert.deepEqual(Object.keys(await retried.json()).sort(), ["challengeId", "retryAfterSeconds"]);
+
+    // A provider that fails or never answers leaves no usable code and holds nobody else up.
+    for (const mode of ["error", "timeout"]) {
+      process.env.MATKA_MOCK_SMS = mode;
+      const failing = `+918875${Math.floor(100000 + Math.random() * 900000)}`;
+      failedPhones.push(failing);
+      const pending = challenge(failing);
+      if (mode === "timeout") {
+        while (!(await db.loginChallenge.count({ where: { phone: failing } }))) await delay(20);
+        assert.equal((await challenge(failing)).status, 429, "a second request is answered while the first still waits");
+      }
+      const failure = await pending;
+      assert.equal(failure.status, 503);
+      assert.deepEqual(await failure.json(), { error: { code: "UNAVAILABLE", retryAfterSeconds: 30 } });
+      const [unsent, ...others] = await db.loginChallenge.findMany({ where: { phone: failing } });
+      assert.ok(unsent.consumedAt, `${mode} must not leave a usable challenge`);
+      assert.equal(others.length, 0);
+    }
   } finally {
     for (const [method, original] of Object.entries(originals)) console[method] = original;
     if (previousSms === undefined) delete process.env.MATKA_MOCK_SMS;
     else process.env.MATKA_MOCK_SMS = previousSms;
   }
-  assert.ok(output.every(line => !line.includes(rejectedPhone) && !line.includes("123456")),
+  assert.ok(output.every(line => !failedPhones.some(phone => line.includes(phone)) && !line.includes("123456")),
     "OTP and phone values must not be logged during delivery success or failure");
 
   const responses = await Promise.all([challenge(phone), challenge(local)]);

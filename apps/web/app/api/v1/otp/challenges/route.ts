@@ -2,13 +2,10 @@ import { randomUUID, scrypt } from "node:crypto";
 import { promisify } from "node:util";
 import { challengeRequest, challengeResponse } from "@matka/contracts/v1";
 import { apiError } from "../../errors";
+import { delivered, smsSender } from "../sms";
 
 const cooldown = 30;
 const windowMs = 15 * 60_000;
-
-function mockSmsRejected() {
-  return process.env.MATKA_ENV === "development" && process.env.MATKA_MOCK_SMS === "reject";
-}
 
 export async function POST(request: Request) {
   const input = challengeRequest.safeParse(await request.json().catch(() => null));
@@ -16,15 +13,14 @@ export async function POST(request: Request) {
     return apiError({ code: "INVALID_REQUEST" });
   }
 
-  // Local mock delivery uses the developer's preset code. Never expose it over HTTP.
-  const code = process.env.MATKA_MOCK_OTP;
-  if (process.env.MATKA_ENV !== "development" || !code || !/^\d{6}$/.test(code)) {
-    return apiError({ code: "UNAVAILABLE", retryAfterSeconds: 60 });
-  }
+  const sender = smsSender();
+  if (!sender) return apiError({ code: "UNAVAILABLE", retryAfterSeconds: 60 });
+  // Never expose the code over HTTP.
+  const code = sender.code();
   const { phone } = input.data;
   try {
     const { db } = await import("@matka/database");
-    return await db.$transaction(async tx => {
+    const issued = await db.$transaction(async tx => {
       // Serialize all spellings of a number, including its first request.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${phone}, 0))`;
       const now = Date.now();
@@ -41,7 +37,6 @@ export async function POST(request: Request) {
       const id = randomUUID();
       const digest = await promisify(scrypt)(code, id, 32) as Buffer;
       const createdAt = new Date(now);
-      const rejected = mockSmsRejected();
       await tx.loginChallenge.updateMany({
         where: { phone, consumedAt: null }, data: { consumedAt: createdAt },
       });
@@ -49,14 +44,16 @@ export async function POST(request: Request) {
         id, phone, createdAt, codeDigest: digest.toString("hex"),
         retryAt: new Date(now + cooldown * 1000), expiresAt: new Date(now + 300_000),
       } });
-      if (rejected) {
-        // The runtime role can only set consumedAt via UPDATE. Commit both changes atomically.
-        await tx.loginChallenge.update({ where: { id }, data: { consumedAt: createdAt } });
-        return apiError({ code: "UNAVAILABLE", retryAfterSeconds: cooldown });
-      }
-      return Response.json(challengeResponse.parse({ challengeId: id, retryAfterSeconds: cooldown }),
-        { status: 201, headers: { "Cache-Control": "no-store" } });
+      return id;
     });
+    if (issued instanceof Response) return issued;
+    // Sent after the commit, so a slow provider holds no lock and the cooldown already applies.
+    if (!(await delivered(sender, phone, code))) {
+      await db.loginChallenge.updateMany({ where: { id: issued, consumedAt: null }, data: { consumedAt: new Date() } });
+      return apiError({ code: "UNAVAILABLE", retryAfterSeconds: cooldown });
+    }
+    return Response.json(challengeResponse.parse({ challengeId: issued, retryAfterSeconds: cooldown }),
+      { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch {
     return apiError({ code: "UNAVAILABLE", retryAfterSeconds: 60 });
   }

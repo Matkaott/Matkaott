@@ -265,6 +265,9 @@ use `Cache-Control: no-store`.
   set MATKA_ENV=development, DATABASE_URL and a six-digit MATKA_MOCK_OTP
   in the environment before starting the server. This simulates delivery
   with a preset code. No SMS is sent. Other profiles return 503.
+  A live sender still needs an approved provider, sender and template
+  ([issue 15](https://github.com/Matkaott/Matkaott/issues/15)) and belongs in
+  `apps/web/app/api/v1/otp/sms.ts`.
   A 201 response includes challengeId and retryAfterSeconds. Challenges
   expire in five minutes. A resend supersedes the previous challenge.
   Allow 30 seconds between requests and three per number per rolling
@@ -416,6 +419,6 @@ pnpm --filter @matka/web test:browser
 
 The Chromium test creates disposable subscriber and offer data and sends simulated
 payment notifications locally. It checks independent device sign-ins, offline renewal, takeover and stale confirmation. A staff test uses the bundled WebM to exercise retry and preview. Dates before payment are estimates in India time.
-For manual OTP failure testing in development, set MATKA_MOCK_SMS=reject.
-A rejected code cannot be used. Unset the flag and wait for the 30-second
+For manual OTP failure testing in development, set MATKA_MOCK_SMS to `reject`,
+`error` or `timeout` (five seconds). A code that was not sent cannot be used. Unset the flag and wait for the 30-second
 cooldown before retrying the same number.
