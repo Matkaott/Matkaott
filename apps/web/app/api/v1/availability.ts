@@ -17,6 +17,11 @@ export const availableAt = (time: Date) => ({
   rights: { some: currentRights(time) },
   ...hasMedia,
 });
+// Closing credits need not play out for something to count as finished.
+export function watchedPercent(seconds: number, duration: number | null) {
+  if (!duration) return null;
+  return seconds >= duration * 0.95 ? 100 : Math.floor((seconds / duration) * 100);
+}
 export const latestArtwork = {
   orderBy: [{ createdAt: "desc" }, { id: "asc" }],
   select: { id: true, altText: true },
@@ -100,16 +105,20 @@ export async function searchTitles(
   };
 }
 
+// The asset a title or episode plays, with where this viewer stopped in it.
+export const viewerMedia = (profileId: string) =>
+  ({
+    where: readyAsset,
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: 1,
+    select: { id: true, durationSeconds: true, progress: { where: { profileId }, select: { seconds: true } } },
+  }) satisfies Prisma.PlayableAssetFindManyArgs;
+
 // One available title with what this viewer may do with it. Null when the title is not available.
 export async function titleDetail(
   db: Prisma.TransactionClient, accountId: string, id: string, time = new Date(),
 ): Promise<TitleDetail | null> {
-  const media = {
-    where: readyAsset,
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    take: 1,
-    select: { id: true, durationSeconds: true, progress: { where: { profileId: accountId }, select: { seconds: true } } },
-  } satisfies Prisma.PlayableAssetFindManyArgs;
+  const media = viewerMedia(accountId);
   const title = await db.title.findFirst({
     where: { ...availableAt(time), id },
     select: {
@@ -137,6 +146,7 @@ export async function titleDetail(
           assetId: asset.id,
           minutes: asset.durationSeconds ? Math.max(1, Math.round(asset.durationSeconds / 60)) : null,
           seconds: asset.progress[0]?.seconds ?? 0,
+          percent: watchedPercent(asset.progress[0]?.seconds ?? 0, asset.durationSeconds),
         }
       : null;
   };

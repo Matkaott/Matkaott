@@ -36,6 +36,9 @@ try {
       },
     },
   });
+} catch (error) {
+  // Test files seed in parallel. Losing that race leaves the series in place, which is all we need.
+  if (error.code !== "P2002") throw error;
 } finally {
   await fixtureDb.$disconnect();
 }

@@ -20,7 +20,11 @@ export function useTitleDetail(id: string | null) {
         setState({ id, detail: titleDetail.parse(await response.json()), status: "ready" });
       })
       .catch(() => {
-        if (!abort.signal.aborted) setState({ id, detail: null, status: "failed" });
+        if (abort.signal.aborted) return;
+        // A failed refresh keeps the details already on screen.
+        setState((previous) =>
+          previous?.id === id && previous.status === "ready" ? previous : { id, detail: null, status: "failed" },
+        );
       });
     return () => abort.abort();
   }, [id, attempt]);
@@ -29,6 +33,8 @@ export function useTitleDetail(id: string | null) {
   return {
     detail: current?.detail ?? null,
     status: current?.status ?? "loading",
+    // Loads again while the current details stay on screen.
+    refresh: () => setAttempt((value) => value + 1),
     retry: () => {
       setState(undefined);
       setAttempt((value) => value + 1);

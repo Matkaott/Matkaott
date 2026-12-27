@@ -76,9 +76,13 @@ export async function playback(request: Request, action: string) {
       if (op.action === "progress") {
         const { seconds } = op;
         if (durationSeconds !== null && seconds > durationSeconds) return apiError({ code: "INVALID_REQUEST" });
-        await tx.viewingProgress.upsert({
-          where: progressKey, create: { ...item, seconds }, update: { seconds },
-        });
+        // Players repeat the position while paused. Writing it again would count as watching,
+        // which brings a hidden title back to Continue Watching.
+        const saved = await tx.viewingProgress.findUnique({ where: progressKey, select: { seconds: true } });
+        if (saved ? saved.seconds !== seconds : seconds > 0)
+          await tx.viewingProgress.upsert({
+            where: progressKey, create: { ...item, seconds }, update: { seconds },
+          });
         return reply({ seconds });
       }
       if (op.action === "sessions" && active) return conflict();

@@ -144,6 +144,8 @@ export function findTitles(query: string, format: Format, items = catalogue) {
 export function resolveSection(
   section: HomeSection, time: number, saved: Title["id"][], returning = false, items = catalogue,
   upcoming: Title[] = [],
+  // A signed-in viewer's own titles. Previews fall back to samples for a returning subscriber.
+  resumable: Title["id"][] = returning ? [5, 7] : [],
 ) {
   const { visible, startsAt, endsAt, source, filter, limit } = section;
   if (!visible || (startsAt && Date.parse(startsAt) > time) || (endsAt && Date.parse(endsAt) <= time))
@@ -170,7 +172,7 @@ export function resolveSection(
       case "My list":
         return ordered(saved);
       case "Continue watching":
-        return returning ? ordered([5, 7]) : [];
+        return ordered(resumable);
       case "Because you watched":
         return returning ? ordered([2, 12, 6]) : [];
       case "By genre":

@@ -54,6 +54,7 @@ model Title {
   assets       PlayableAsset[]
   rights       TitleRight[]
   watchlist    WatchlistEntry[]
+  dismissals   ContinueWatchingDismissal[]
   artworks     Artwork[]
   revisions    TitleRevision[]
 

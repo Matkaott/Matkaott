@@ -1,6 +1,13 @@
 "use client";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { searchLimit, type ArtworkKind, type HomeSection, type Section, type TitleDetail } from "@matka/contracts/v1";
+import {
+  searchLimit,
+  type ArtworkKind,
+  type ContinueWatchingItem,
+  type HomeSection,
+  type Section,
+  type TitleDetail,
+} from "@matka/contracts/v1";
 import {
   catalogue,
   findTitles,
@@ -14,6 +21,7 @@ import s from "./Discovery.module.css";
 import DemoPlayer, { type Episode, type Series } from "./DemoPlayer";
 import { useTitleDetail } from "./useTitleDetail";
 import { useTitleSearch } from "./useTitleSearch";
+import { useViewerLists } from "./useViewerLists";
 
 // Viewers and staff are separate identities, so each reads crops through its own route.
 // The staff preview narrows a box, not the window, so it says when it shows a phone.
@@ -54,9 +62,15 @@ type Actions = {
   search: (query: string) => void;
   toggle: (id: Title["id"]) => void;
   saved: Title["id"][];
+  // Announced titles cannot be watched yet, so they cannot be saved.
+  canSave: (title: Title) => boolean;
+  resume: ContinueWatchingItem[];
+  hide: (id: string) => void;
+  refresh: () => void;
 };
 function Save({ title, actions }: { title: Title; actions: Actions }) {
   const active = actions.saved.includes(title.id);
+  if (!actions.canSave(title)) return null;
   return (
     <button type="button" aria-pressed={active} onClick={() => actions.toggle(title.id)}>
       {active ? "✓ In My List" : "+ My List"}
@@ -90,6 +104,29 @@ function Card({ title, open, rank, kind }: { title: Title; open: Actions["open"]
         {[title.format, title.genre].filter(Boolean).join(" · ")}
       </small>
     </button>
+  );
+}
+function Progress({ percent, label }: { percent: number | null; label: string }) {
+  if (!percent) return null;
+  return <progress className={s.progress} max={100} value={percent} aria-label={`${percent}% of ${label} watched`} />;
+}
+// A card with where the viewer stopped, and a way to drop it from the row.
+function Resume({ title, item, kind, actions }: { title: Title; item: ContinueWatchingItem; kind: ArtworkKind; actions: Actions }) {
+  const { episode } = item;
+  return (
+    <div className={s.resume}>
+      <Card title={title} open={actions.open} kind={kind} />
+      <Progress percent={item.percent} label={title.name} />
+      {episode && (
+        <small>
+          S{episode.season} E{episode.number}
+          {episode.name ? ` · ${episode.name}` : ""}
+        </small>
+      )}
+      <button type="button" aria-label={`Remove ${title.name} from Continue watching`} onClick={() => actions.hide(item.titleId)}>
+        Remove
+      </button>
+    </div>
   );
 }
 function Shelf({ section, titles, actions }: { section: Section; titles: Title[]; actions: Actions }) {
@@ -150,7 +187,7 @@ function Shelf({ section, titles, actions }: { section: Section; titles: Title[]
   // Titles without cast or genre leave these layouts with nothing to show.
   if (labels && !labels.length) return null;
   return (
-    <section className={s.shelf} data-layout={layout}>
+    <section className={s.shelf} data-layout={layout} aria-label={name}>
       <h2>{name}</h2>
       <div className={s.rail}>
         {labels
@@ -165,26 +202,36 @@ function Shelf({ section, titles, actions }: { section: Section; titles: Title[]
                 {label}
               </button>
             ))
-          : titles.slice(0, layout === "Top 10" ? 10 : titles.length).map((title, i) => (
-              <Card
-                key={title.id}
-                title={title}
-                open={actions.open}
-                rank={layout === "Top 10" ? i + 1 : undefined}
-                kind={layout === "Landscape" ? "landscape" : "poster"}
-              />
-            ))}
+          : titles.slice(0, layout === "Top 10" ? 10 : titles.length).map((title, i) => {
+              const kind = layout === "Landscape" ? "landscape" : "poster";
+              const item =
+                section.source === "Continue watching" && actions.resume.find((entry) => entry.titleId === title.id);
+              return item ? (
+                <Resume key={title.id} title={title} item={item} kind={kind} actions={actions} />
+              ) : (
+                <Card
+                  key={title.id}
+                  title={title}
+                  open={actions.open}
+                  rank={layout === "Top 10" ? i + 1 : undefined}
+                  kind={kind}
+                />
+              );
+            })}
       </div>
     </section>
   );
 }
-function Details({ title, actions, close, live }: { title: Title; actions: Actions; close: () => void; live: boolean }) {
+type DetailsProps = { title: Title; actions: Actions; notice: string; close: () => void; live: boolean };
+function Details({ title, actions, notice, close, live }: DetailsProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [season, setSeason] = useState(1);
-  const [watching, setWatching] = useState<{ series: Series; first: Episode } | null>(null);
+  // The player closes only after its last save, so another may open before then.
+  const [watching, setWatching] = useState<{ id: number; series: Series; first: Episode } | null>(null);
+  const plays = useRef(0);
   const sample = typeof title.id === "number";
   // Staff previews show the card they already have. Signed-in viewers load the full record.
-  const { detail, status, retry } = useTitleDetail(live && typeof title.id === "string" ? title.id : null);
+  const { detail, status, retry, refresh } = useTitleDetail(live && typeof title.id === "string" ? title.id : null);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -195,13 +242,20 @@ function Details({ title, actions, close, live }: { title: Title; actions: Actio
   const watch = (name: string, number: number, media: Playable, episodes: Episode[]) => {
     if (!detail) return;
     setWatching({
+      id: ++plays.current,
       series: { name: detail.name, rating: detail.rating, descriptors: detail.descriptors, episodes },
       first: { assetId: media.assetId, number, name, seconds: media.seconds },
     });
   };
   const verb = (media: Playable) => (media.seconds > 0 ? "Resume" : "Play");
   return (
-    <dialog className={s.detail} ref={dialog} aria-labelledby="sample-title" onClose={close}>
+    <dialog
+      className={s.detail}
+      ref={dialog}
+      aria-labelledby="sample-title"
+      // The player inside is a dialog too, and its close event reaches here.
+      onClose={(event) => event.target === event.currentTarget && close()}
+    >
       <button type="button" className={s.close} aria-label="Close details" onClick={() => dialog.current?.close()}>
         ×
       </button>
@@ -220,6 +274,7 @@ function Details({ title, actions, close, live }: { title: Title; actions: Actio
             <p>U</p>
           ) : null}
           <p>{detail?.story ?? title.story}</p>
+          {detail?.feature && <Progress percent={detail.feature.percent} label={detail.name} />}
           {sample && <p>Content advice · Mature themes</p>}
           {detail && (detail.advice || detail.descriptors.length > 0) && (
             <p>Content advice · {[detail.advice, ...detail.descriptors].filter(Boolean).join(" · ")}</p>
@@ -255,6 +310,7 @@ function Details({ title, actions, close, live }: { title: Title; actions: Actio
         )}
         {status !== "missing" && <Save title={title} actions={actions} />}
       </div>
+      {notice && <p role="status">{notice}</p>}
       {(detail?.cast ?? title.cast).length > 0 && (
         <div className={s.actions}>
           <span className={s.label}>Cast</span>
@@ -306,6 +362,7 @@ function Details({ title, actions, close, live }: { title: Title; actions: Actio
                     </strong>
                     <small>{item.media?.minutes ? `${item.media.minutes} min` : item.media ? "" : "Not available yet"}</small>
                     {item.synopsis && <p>{item.synopsis}</p>}
+                    {item.media && <Progress percent={item.media.percent} label={`episode ${item.number}`} />}
                   </div>
                   {detail?.canPlay && item.media && (
                     <button
@@ -352,7 +409,16 @@ function Details({ title, actions, close, live }: { title: Title; actions: Actio
       )}
       {(sample || !live) && <p>Development preview · Playback and trailers are unavailable.</p>}
       {watching && (
-        <DemoPlayer title={watching.series} first={watching.first} onClose={() => setWatching(null)} />
+        <DemoPlayer
+          key={watching.id}
+          title={watching.series}
+          first={watching.first}
+          onClose={() => setWatching((current) => (current === watching ? null : current))}
+          onStopped={() => {
+            refresh();
+            actions.refresh();
+          }}
+        />
       )}
     </dialog>
   );
@@ -381,11 +447,14 @@ export default function Discovery({
   const [query, setQuery] = useState("");
   const [format, setFormat] = useState<Format>("All");
   const [title, open] = useState<Title | null>(null);
-  const [saved, setSaved] = useState<Title["id"][]>(returning ? [3, 8] : []);
+  // Samples are saved on this screen only. Catalogue titles are saved to the account.
+  const [savedSamples, setSaved] = useState<number[]>(returning ? [3, 8] : []);
   const root = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   // Signed-in viewers search the catalogue. The staff preview filters its own titles.
   const live = Boolean(account);
+  const lists = useViewerLists(live);
+  const saved: Title["id"][] = [...lists.saved, ...savedSamples];
   const found = useTitleSearch(live && page === "Search" ? { query, format } : null);
   function go(next: string) {
     setPage(next);
@@ -401,7 +470,15 @@ export default function Discovery({
     open,
     search,
     saved,
-    toggle: (id) => setSaved((ids) => (ids.includes(id) ? ids.filter((item) => item !== id) : [id, ...ids])),
+    toggle: (id) => {
+      if (typeof id === "string") {
+        if (live) lists.toggle(id);
+      } else setSaved((ids) => (ids.includes(id) ? ids.filter((item) => item !== id) : [id, ...ids]));
+    },
+    canSave: (title) => typeof title.id === "number" || (live && !upcoming.some((other) => other.id === title.id)),
+    resume: lists.continuing,
+    hide: lists.hide,
+    refresh: lists.refresh,
   };
   const listed = [...titles, ...upcoming];
   const known: Title[] = [...listed, ...found.items.filter((item) => !listed.some((other) => other.id === item.id))];
@@ -415,7 +492,13 @@ export default function Discovery({
   const sampleItems = live && page === "Search" ? findTitles(query, format, samples) : [];
   const count = `${items.length}${found.more ? "+" : ""} ${items.length === 1 && !found.more ? "title" : "titles"}`;
   const rows = sections
-    .map((section) => ({ section, titles: resolveSection(section, time, saved, returning, titles, upcoming) }))
+    .map((section) => ({
+      section,
+      titles: resolveSection(
+        section, time, saved, returning, titles, upcoming,
+        live ? lists.continuing.map((item) => item.titleId) : undefined,
+      ),
+    }))
     .filter((row) => row.titles.length);
   return (
     <Artworks value={{ route: account ? "/api/v1/artwork" : "/api/v1/admin/library/artwork", phone }}>
@@ -436,11 +519,16 @@ export default function Discovery({
         </nav>
         <small>Preview</small>
       </header>
+      {lists.notice && !title && (
+        <p role="status" className={s.shelf}>
+          {lists.notice}
+        </p>
+      )}
       {page === "Account" ? (
         account
       ) : page === "Home" ? (
         <>
-          {account && <DemoPlayer />}
+          {account && <DemoPlayer onStopped={lists.refresh} />}
           {rows.map(({ section, titles }, i) => (
             <Shelf
               // biome-ignore lint/suspicious/noArrayIndexKey: Draft rows can be identical and have no independent ID.
@@ -483,12 +571,23 @@ export default function Discovery({
               ? "Search is unavailable. Please try again."
               : page === "Search" && live && found.loading
                 ? "Searching…"
+                : page === "My List" && live && lists.status !== "ready"
+                  ? lists.status === "failed"
+                    ? "Your list is unavailable. Please try again."
+                    : "Loading your list…"
                 : items.length
                   ? count
                   : page === "Search"
                     ? "No matches. Try a different title, cast member or genre."
                     : "Your list is empty. Add a title from its details."}
           </p>
+          {page === "My List" && live && lists.status === "failed" && (
+            <div className={s.actions}>
+              <button type="button" onClick={lists.refresh}>
+                Try again
+              </button>
+            </div>
+          )}
           <div className={s.grid}>
             {items.map((t) => (
               <Card key={t.id} title={t} open={open} />
@@ -514,7 +613,9 @@ export default function Discovery({
           )}
         </div>
       )}
-      {title && known.some(item => item.id === title.id) && <Details title={title} actions={actions} close={() => open(null)} live={live} />}
+      {title && known.some(item => item.id === title.id) && (
+        <Details title={title} actions={actions} notice={lists.notice} close={() => open(null)} live={live} />
+      )}
     </div>
     </Artworks>
   );

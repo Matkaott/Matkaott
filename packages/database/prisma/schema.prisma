@@ -27,6 +27,7 @@ model Account {
 
 model ViewerProfile {
   watchlist WatchlistEntry[]
+  dismissals ContinueWatchingDismissal[]
   progress ViewingProgress[]
   accountId             String  @id @db.Uuid
   account               Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
