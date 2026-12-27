@@ -16,3 +16,13 @@ model ViewingProgress {
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
   @@id([profileId,assetId])
 }
+
+// Hides a title from Continue Watching until the viewer watches it again.
+model ContinueWatchingDismissal {
+  profileId String @db.Uuid
+  titleId String @db.Uuid
+  profile ViewerProfile @relation(fields: [profileId], references: [accountId], onDelete: Cascade)
+  title Title @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  hiddenAt DateTime @db.Timestamptz(3)
+  @@id([profileId,titleId])
+}

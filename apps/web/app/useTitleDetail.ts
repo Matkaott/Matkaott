@@ -29,6 +29,8 @@ export function useTitleDetail(id: string | null) {
   return {
     detail: current?.detail ?? null,
     status: current?.status ?? "loading",
+    // Loads again while the current details stay on screen.
+    refresh: () => setAttempt((value) => value + 1),
     retry: () => {
       setState(undefined);
       setAttempt((value) => value + 1);

@@ -17,6 +17,11 @@ export const availableAt = (time: Date) => ({
   rights: { some: currentRights(time) },
   ...hasMedia,
 });
+// Closing credits need not play out for something to count as finished.
+export function watchedPercent(seconds: number, duration: number | null) {
+  if (!duration) return null;
+  return seconds >= duration * 0.95 ? 100 : Math.floor((seconds / duration) * 100);
+}
 export const latestArtwork = {
   orderBy: [{ createdAt: "desc" }, { id: "asc" }],
   select: { id: true, altText: true },
@@ -137,6 +142,7 @@ export async function titleDetail(
           assetId: asset.id,
           minutes: asset.durationSeconds ? Math.max(1, Math.round(asset.durationSeconds / 60)) : null,
           seconds: asset.progress[0]?.seconds ?? 0,
+          percent: watchedPercent(asset.progress[0]?.seconds ?? 0, asset.durationSeconds),
         }
       : null;
   };

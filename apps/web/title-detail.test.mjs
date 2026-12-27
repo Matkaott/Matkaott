@@ -50,7 +50,7 @@ test("signed-in viewers open the details of a title they may watch", async (t) =
     });
     const { feature, ...rest } = await detail(film.id);
     assert.match(feature.assetId, /^[\da-f-]{36}$/);
-    assert.deepEqual(feature, { assetId: feature.assetId, minutes: 90, seconds: 0 });
+    assert.deepEqual(feature, { assetId: feature.assetId, minutes: 90, seconds: 0, percent: 0 });
     assert.deepEqual(rest, {
       id: film.id, name: `${word} title`, format: "Film", genre: "Thriller", story: "A caller describes a crime.",
       cast: ["Arjun Rao", "Mira Sen"], artwork: null,
@@ -79,7 +79,7 @@ test("signed-in viewers open the details of a title they may watch", async (t) =
       ...season,
       episodes: season.episodes.map(({ media, ...rest }) => ({ ...rest, media: media && { ...media, assetId: "id" } })),
     }));
-    const media = { assetId: "id", minutes: 25, seconds: 0 };
+    const media = { assetId: "id", minutes: 25, seconds: 0, percent: 0 };
     // A season with no episodes has nothing to show.
     assert.deepEqual(shape, [
       { number: 1, name: null, episodes: [
@@ -140,7 +140,7 @@ test("signed-in viewers open the details of a title they may watch", async (t) =
     const { canPlay, feature } = await detail(film.id);
     assert.equal(canPlay, true);
     await db.viewingProgress.create({ data: { profileId: account.id, assetId: feature.assetId, seconds: 240 } });
-    assert.deepEqual((await detail(film.id)).feature, { assetId: feature.assetId, minutes: 10, seconds: 240 });
+    assert.deepEqual((await detail(film.id)).feature, { assetId: feature.assetId, minutes: 10, seconds: 240, percent: 40 });
   });
 
   await t.test("refuses signed-out and suspended viewers", async () => {

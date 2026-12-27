@@ -136,6 +136,8 @@ const playable = z.strictObject({
   minutes: z.int().positive().nullable(),
   // Where this viewer stopped last time, or 0.
   seconds: z.int().min(0),
+  // How far through that is. 100 means finished. null while the running time is unknown.
+  percent: z.int().min(0).max(100).nullable(),
 });
 export const titleDetail = titleCard.extend({
   genres: z.array(z.string()),
@@ -166,6 +168,17 @@ export const titleDetail = titleCard.extend({
   canPlay: z.boolean(),
 });
 export type TitleDetail = z.infer<typeof titleDetail>;
+export const continueWatchingItem = z.strictObject({
+  titleId: z.uuid(),
+  // The episode to watch next. null for films and short films.
+  episode: z
+    .strictObject({ season: z.int().positive(), number: z.int().positive(), name: z.string().nullable() })
+    .nullable(),
+  percent: z.int().min(0).max(100).nullable(),
+});
+export type ContinueWatchingItem = z.infer<typeof continueWatchingItem>;
+export const continueWatchingResponse = z.strictObject({ items: z.array(continueWatchingItem) });
+export const hideContinueWatching = z.strictObject({ titleId: z.uuid() });
 export const searchLimit = 100;
 const text = z.string().trim().max(searchLimit).optional();
 // q matches part of a title, genre or cast name. genre and cast match one whole name.

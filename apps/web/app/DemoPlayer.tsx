@@ -24,9 +24,10 @@ function credentials(grant: Grant) {
 
 // Without props this shows the development screening shelf. Given a title, it opens straight
 // into the player for one of its episodes and reports when the viewer closes it.
-type Props = { title?: Series; first?: Episode; onClose?: () => void };
+// onStopped follows the last progress save of a session, so lists can be read again.
+type Props = { title?: Series; first?: Episode; onClose?: () => void; onStopped?: () => void };
 
-export default function DemoPlayer({ title, first, onClose }: Props = {}) {
+export default function DemoPlayer({ title, first, onClose, onStopped }: Props = {}) {
   const [series, setSeries] = useState<Series | undefined>(title);
   const [episode, setEpisode] = useState<Episode>();
   const [conflict, setConflict] = useState<Conflict>();
@@ -202,6 +203,7 @@ export default function DemoPlayer({ title, first, onClose }: Props = {}) {
       const current = lease.current;
       clearLease();
       if (current) await post("stop", credentials(current));
+      onStopped?.();
     }
   }
 

@@ -145,15 +145,17 @@ test("published homepage rows are filled from catalogue sources", async (t) => {
       row("Manual", { name: "Unknown picks", filter: randomUUID() }),
       row("By cast", { name: "Nobody", filter: `nobody ${word}` }),
       row("Trending now", { name: "Sample rankings" }),
+      row("Continue watching", { name: "Carry on" }),
+      row("My list", { name: "Saved" }),
     ];
-    assert.deepEqual(await sent(rows), ["Shown", "Sample rankings"]);
+    assert.deepEqual(await sent(rows), ["Shown", "Sample rankings", "Carry on", "Saved"]);
 
-    // Rankings and viewer activity have no real source yet, so only development fills them.
+    // Rankings have no real source yet, so only development fills them. Devices fill viewer rows.
     const environment = process.env.MATKA_ENV;
     process.env.MATKA_ENV = "staging";
     try {
       const response = await fetch(`${base}/api/v1/home`, { headers: { cookie: `__Host-matka=${token}` } });
-      assert.deepEqual((await response.json()).sections.map((section) => section.name), ["Shown"]);
+      assert.deepEqual((await response.json()).sections.map((section) => section.name), ["Shown", "Carry on", "Saved"]);
     } finally {
       process.env.MATKA_ENV = environment;
     }

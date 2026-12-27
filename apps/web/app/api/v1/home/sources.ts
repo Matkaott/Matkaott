@@ -120,7 +120,9 @@ export async function resolveSections(db: Db, layout: Section[], available: Titl
   const rows = sections.flatMap((section) => {
     if (section.source === "Manual") return curated(section);
     const found = candidates(section);
-    // Rankings and viewer activity have no catalogue source yet.
+    // The viewer's own rows are filled by their device from My List and Continue Watching.
+    if (section.source === "My list" || section.source === "Continue watching") return [section];
+    // Rankings and recommendations have no catalogue source yet.
     if (!found) return development ? [section] : [];
     // A ranked row shows ten at most, so send and announce no more than that.
     const chosen = found.slice(0, section.layout === "Top 10" ? Math.min(section.limit, 10) : section.limit);

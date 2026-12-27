@@ -160,6 +160,18 @@ The player buffers the full 30-second clip. Auto retries at 180p if 360p takes
 over 1.5 seconds. Previously buffered bytes cannot be revoked. The overlay
 is a visible session reference and can be removed by the client.
 
+### My List and Continue Watching
+
+Both are kept on the account, so both devices see the same titles. `GET`, `POST`
+and `DELETE /api/v1/watchlist` read and change My List.
+
+`GET /api/v1/continue-watching` returns part-watched titles, latest first, with
+the percentage watched and, for a series, the episode to watch next. An item
+counts as finished at 95 per cent. A finished episode hands over to the next one,
+and a title with nothing left is left out. Reading needs paid access, and only
+titles the viewer may still watch are listed. `DELETE` with `titleId` hides a
+title until it is watched again. The saved position is kept.
+
 Live signed delivery, segmented adaptive streaming, watermark approval and
 age and territory policy approval remain outstanding.
 
@@ -295,9 +307,9 @@ Removing or ending rights by editing a live title returns it to draft, the same 
 
 ### Discovery preview
 
-In development, open Home after simulated payment. The sample catalogue uses the twelve prototype posters. Open a card to inspect its details. Search shows matching catalogue titles first, then matching samples under **Sample titles**. My List is local to the preview and resets on reload. The twelve preview posters remain separate from the seeded subscriber screening.
+In development, open Home after simulated payment. The sample catalogue uses the twelve prototype posters. Open a card to inspect its details. Search shows matching catalogue titles first, then matching samples under **Sample titles**. Catalogue titles added to My List are saved to the account. Sample titles are saved on screen only and reset on reload. The twelve preview posters remain separate from the seeded subscriber screening.
 
-`GET /api/v1/home` fills catalogue rows with title IDs in `items`, cut to the row's limit. New releases are ordered by first publication, and Recently added episodes lists series by their newest watchable episode. By genre and By cast match one whole name, ignoring case; an empty filter lists every title. Coming soon lists scheduled releases and published titles whose India rights start later, returned separately in `upcoming` so they appear nowhere else. Hidden, out-of-date and empty rows are left out of the response. Trending now, Top 10 and viewer activity rows have no catalogue source yet, so they are sent only in development, which fills them with samples. The staff preview resolves every row in the browser from samples and watchable titles, so its order can differ from the live rows and Coming soon is empty there.
+`GET /api/v1/home` fills catalogue rows with title IDs in `items`, cut to the row's limit. New releases are ordered by first publication, and Recently added episodes lists series by their newest watchable episode. By genre and By cast match one whole name, ignoring case; an empty filter lists every title. Coming soon lists scheduled releases and published titles whose India rights start later, returned separately in `upcoming` so they appear nowhere else. Hidden, out-of-date and empty rows are left out of the response. My list and Continue watching rows are sent without items, and each viewer's device fills them from their own account. Trending now, Top 10 and Because you watched rows have no catalogue source yet, so they are sent only in development, which fills them with samples. The staff preview resolves every row in the browser from samples and watchable titles, so its order can differ from the live rows and Coming soon is empty there.
 
 Title cards carry `artwork` (ID and description) from the latest upload, or null. Signed-in viewers load a crop from `GET /api/v1/artwork/{artworkId}/{kind}`, where kind is `poster`, `landscape`, `hero_mobile` or `square`. It serves only titles they may watch now or that a live Coming soon row announces. Images are not cached and come from the database until CDN delivery is set up.
 
