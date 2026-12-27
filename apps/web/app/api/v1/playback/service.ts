@@ -3,7 +3,8 @@ import { currentRights, eligibleTitle, readyAsset } from "../availability";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@matka/database";
-import { playbackCommand } from "@matka/contracts/v1";
+import { bunnyDelivery, signStream } from "@matka/bunny";
+import { playbackCommand, streamResponse } from "@matka/contracts/v1";
 import { paidThrough, watchableUntil } from "../commerce";
 import { apiError } from "../errors";
 import { cookieDigest, newToken, sessionCookie, tokenDigest, viewerAccount } from "../viewer";
@@ -70,6 +71,15 @@ export async function playback(request: Request, action: string) {
         return new Response(new Uint8Array(bytes), {
           headers: { "Content-Type": "video/webm", "Cache-Control": "private, no-store" },
         });
+      }
+      if (op.action === "stream") {
+        const delivery = bunnyDelivery();
+        if (!lease || !delivery || access.providerLibraryId !== delivery.libraryId || !access.providerVideoId)
+          return denied();
+        // A link cannot be called back, so it never outlives the lease it was given for.
+        const until = new Date(Math.min(expiresAt.getTime(), lease.expiresAt.getTime()));
+        const url = signStream(delivery, access.providerVideoId, until);
+        return reply(streamResponse.parse({ url, expiresAt: until.toISOString() }));
       }
       const item = { profileId: accountId, assetId };
       const progressKey = { profileId_assetId: item };

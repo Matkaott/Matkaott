@@ -36,9 +36,13 @@ export const playbackCommand = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("transfer"), ...asset, generation: z.uuid(), confirmed: z.literal(true) }),
   z.strictObject({ action: z.literal("heartbeat"), ...current }),
   z.strictObject({ action: z.literal("media"), ...current, quality: z.union([z.literal(180), z.literal(360)]) }),
+  z.strictObject({ action: z.literal("stream"), ...current }),
   z.strictObject({ action: z.literal("progress"), ...current, seconds: z.int().min(0).max(2147483647) }),
   z.strictObject({ action: z.literal("stop"), ...current }),
 ]);
+
+// Where the current lease may stream from, and until when. A renewed lease needs a new link.
+export const streamResponse = z.strictObject({ url: z.url(), expiresAt: z.iso.datetime() });
 
 const decimal = z.string().regex(/^(0|[1-9][0-9]*)$/).transform(Number);
 

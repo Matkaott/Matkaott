@@ -77,3 +77,24 @@ export function verifiedCallback(headers: Headers, body: Uint8Array) {
       headers.get("X-BunnyStream-Signature-Algorithm") !== "hmac-sha256") return false;
   return timingSafeEqual(createHmac("sha256", secret).update(body).digest(), Buffer.from(signature, "hex"));
 }
+
+// Null until signed delivery is configured. The host is the library's pull zone, which must
+// have token authentication switched on.
+export function bunnyDelivery() {
+  const { MATKA_BUNNY_LIBRARY_ID: libraryId, MATKA_BUNNY_CDN_HOST: host, MATKA_BUNNY_CDN_KEY: key } = process.env;
+  return libraryId && host && /^[a-z0-9.-]+$/i.test(host) && key ? { libraryId, host, key } : null;
+}
+
+// A link to one video's adaptive stream that stops working at the given time. The token sits
+// in the path, so the playlists and segments a player asks for next carry it too. It covers
+// that video's folder only, and only within India, where our rights apply.
+// https://bunny.net/docs/cdn/security/token-authentication/advanced
+export function signStream({ host, key }: { host: string; key: string }, videoId: string, expiresAt: Date) {
+  const expires = Math.floor(expiresAt.getTime() / 1000);
+  const folder = `/${videoId}/`;
+  const token = createHmac("sha256", key)
+    .update(`${folder}${expires}token_countries=IN&token_path=${folder}`)
+    .digest("base64url");
+  const path = encodeURIComponent(folder);
+  return `https://${host}/bcdn_token=HS256-${token}&token_countries=IN&token_path=${path}&expires=${expires}${folder}playlist.m3u8`;
+}

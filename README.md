@@ -215,6 +215,24 @@ publishes a title.
 Both follow [Bunny's webhook format](https://bunny.net/docs/stream/webhooks) and are
 tested with a local stand-in. No callback from Bunny itself has been received yet.
 
+### Signed streaming
+
+Set `MATKA_BUNNY_CDN_HOST` (the library's pull zone, such as `vz-….b-cdn.net`) and
+`MATKA_BUNNY_CDN_KEY` (its token authentication key) alongside
+`MATKA_BUNNY_LIBRARY_ID`. Switch on token authentication for that pull zone, or
+unsigned links will work too.
+
+POST the current generation and token to `/api/v1/playback/stream` for the asset's
+adaptive stream. It repeats every playback check, then returns `url` and
+`expiresAt`. The link covers one video's folder, works only from India and ends
+with the lease, 60 seconds at most. Ask again after each heartbeat. Video already
+buffered, and a link already issued, last until that time even after a takeover.
+
+This works in development only. Live use waits for the age policy
+([issue 11](https://github.com/Matkaott/Matkaott/issues/11)) and a test on a cleared
+title ([issue 13](https://github.com/Matkaott/Matkaott/issues/13)). Until then only
+`U` titles pass. The current player shows demo clips and does not use these links yet.
+
 ### Release check
 
 `apps/web/release.test.mjs` (in `test:db`) walks a series, a film, a short film and their trailers through a scheduled release, a scheduled homepage, a rollback and a withdrawal, checking every place a viewer could meet them. `apps/web/home-journey.test.mjs` (in `test:browser`) draws all eight homepage layouts at 320, 390, 768 and 1366 pixels. A release announced as coming soon shows its artwork before it can be watched.

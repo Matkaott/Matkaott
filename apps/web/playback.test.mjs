@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash, randomBytes, randomInt } from "node:crypto";
+import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { fixtureDb as db } from "../../packages/database/fixtures.mjs";
 import { webServer } from "./test-server.mjs";
@@ -82,6 +82,57 @@ test("protected playback checks eligibility and serializes competing devices", a
   assert.equal((await progress(owner, 61)).status, 400);
   assert.equal((await progress(owner, 12)).status, 200);
   assert.equal((await progress(owner, 15)).status, 200);
+
+  await t.test("signed streaming follows every playback rule", async (t) => {
+    const configured = ["MATKA_BUNNY_LIBRARY_ID", "MATKA_BUNNY_CDN_HOST", "MATKA_BUNNY_CDN_KEY"];
+    t.after(() => {
+      for (const name of configured) delete process.env[name];
+      process.env.MATKA_ENV = "development";
+    });
+    const video = randomUUID();
+    const stream = (device = owner, body = lease) => post(device, "stream", body);
+    const setVideo = data => db.playableAsset.update({ where: { id: start.assetId }, data });
+    await setVideo({ providerLibraryId: "4242", providerVideoId: video });
+    assert.equal((await stream()).status, 403, "nothing is signed until delivery is configured");
+    const key = randomUUID();
+    [process.env.MATKA_BUNNY_LIBRARY_ID, process.env.MATKA_BUNNY_CDN_HOST, process.env.MATKA_BUNNY_CDN_KEY] =
+      ["4242", "vz-test.b-cdn.net", key];
+
+    const granted = await stream();
+    assert.equal(granted.status, 200);
+    assert.deepEqual(Object.keys(granted).sort(), ["expiresAt", "status", "url"]);
+    assert.ok(granted.url.startsWith("https://vz-test.b-cdn.net/bcdn_token=HS256-"));
+    assert.ok(granted.url.endsWith(`/${video}/playlist.m3u8`));
+    assert.ok(!granted.url.includes(key));
+    const held = await db.playbackLease.findUniqueOrThrow({ where: { accountId } });
+    assert.ok(new Date(granted.expiresAt) <= held.expiresAt, "a link never outlives its lease");
+    assert.equal(Number(granted.url.match(/expires=(\d+)/)[1]), Math.floor(Date.parse(granted.expiresAt) / 1000));
+
+    assert.equal((await stream(null)).status, 403);
+    assert.equal((await stream(other)).status, 409);
+    assert.equal((await stream(owner, { ...lease, token: "x".repeat(43) })).status, 409);
+    assert.equal((await stream(owner, start)).status, 400, "an asset alone is not enough");
+    const refusedWhile = async (reason, change, restore) => {
+      await change();
+      const { status, url } = await stream();
+      assert.deepEqual([status, url], [403, undefined], reason);
+      await restore();
+    };
+    for (const rating of ["A", "U/A 13+", null])
+      await refusedWhile(`rated ${rating}`, () => changeTitle({ rating }), () => changeTitle({ rating: "U" }));
+    await refusedWhile("withdrawn", () => changeTitle({ state: "WITHDRAWN" }), () => changeTitle({ state: "PUBLISHED" }));
+    await refusedWhile("outside India", () => changeTitle({ indiaAvailable: false }), () => changeTitle({ indiaAvailable: true }));
+    await refusedWhile("rights ended", () => rights({ endsAt: new Date() }), () => rights({ endsAt: future }));
+    await refusedWhile("access ended", () => access(new Date()), () => access(future));
+    await refusedWhile("video not ready", () => setAsset("FAILED"), () => setAsset("READY"));
+    await refusedWhile("another library", () => setVideo({ providerLibraryId: "matka-demo" }), () => setVideo({ providerLibraryId: "4242" }));
+    await refusedWhile("not declared", () => db.ageDeclaration.updateMany({ where: { accountId }, data: { declared: false } }),
+      () => db.ageDeclaration.updateMany({ where: { accountId }, data: { declared: true } }));
+    await refusedWhile("outside development", async () => { process.env.MATKA_ENV = "production"; },
+      async () => { process.env.MATKA_ENV = "development"; });
+    assert.equal((await stream()).status, 200);
+  });
+
   const renewed = await post(owner, "heartbeat", lease);
   assert.equal(renewed.status, 200);
   assert.notEqual(renewed.token, token);

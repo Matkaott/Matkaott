@@ -5,6 +5,7 @@
   "exports": "./dist/index.js",
   "scripts": {
     "build": "tsc",
+    "test": "node --test bunny.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
