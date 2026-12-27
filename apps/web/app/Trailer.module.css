@@ -1,0 +1,27 @@
+.trailer {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  width: 100%;
+}
+.video {
+  width: 100%;
+  max-width: 640px;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: 12px;
+}
+.button {
+  min-height: 44px;
+  padding: 9px 15px;
+  font: inherit;
+  color: inherit;
+  background: #29221c;
+  border: 1px solid #ffffff42;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.button:focus-visible {
+  outline: 3px solid #ffc052;
+  outline-offset: 2px;
+}

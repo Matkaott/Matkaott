@@ -105,6 +105,14 @@ export async function searchTitles(
   };
 }
 
+// Only the simulation can deliver video until signed streaming exists, so outside
+// development no trailer is offered or served.
+export const deliversTrailers = () => process.env.MATKA_ENV === "development";
+export const deliverableTrailer = {
+  approvedForPreview: true,
+  asset: { state: "READY", providerLibraryId: "matka-demo" },
+} as const;
+
 // The asset a title or episode plays, with where this viewer stopped in it.
 export const viewerMedia = (profileId: string) =>
   ({
@@ -132,7 +140,7 @@ export async function titleDetail(
         },
       },
       trailers: {
-        where: { approvedForPreview: true, asset: { state: "READY" } },
+        where: deliverableTrailer,
         take: 1,
         select: { id: true },
       },
@@ -167,7 +175,7 @@ export async function titleDetail(
             episodes: episodes.map(({ assets, ...episode }) => ({ ...episode, media: playable(assets) })),
           }))
       : [],
-    trailer: title.trailers.length > 0,
+    trailer: deliversTrailers() && title.trailers.length > 0,
     canPlay: Boolean(await watchableUntil(db, accountId, time)),
   };
 }

@@ -176,6 +176,17 @@ repeating the same position does not count as watching.
 Positions come from the simulated 30-second player. Live delivery is still
 outstanding.
 
+### Trailers
+
+A viewer signed in by OTP can watch a trailer without a plan or age declaration.
+`GET /api/v1/titles/{id}/trailer` returns the clip, and `GET /api/v1/trailers`
+names the most recently changed one for the plans screen. Both need an approved,
+ready trailer on a title that passes the usual availability rule. Video loads
+only when the viewer asks for it.
+
+Only simulated `matka-demo` trailer assets can be delivered, in development, and
+every one plays the same demo clip. Signed delivery is still outstanding.
+
 Live signed delivery, segmented adaptive streaming, watermark approval and
 age and territory policy approval remain outstanding.
 

@@ -163,7 +163,7 @@ export const titleDetail = titleCard.extend({
       ),
     }),
   ),
-  // An approved trailer is ready. Trailer playback is a separate feature.
+  // An approved trailer can be played from /api/v1/titles/{id}/trailer.
   trailer: z.boolean(),
   // The viewer has paid access and has declared their age, so playback is allowed.
   canPlay: z.boolean(),
@@ -183,6 +183,19 @@ export const hideContinueWatching = z.strictObject({ titleId: z.uuid() });
 export const watchlistResponse = z.strictObject({
   items: z.array(z.strictObject({ titleId: z.uuid(), addedAt: z.iso.datetime() })),
 });
+// The trailer offered above the plans, with its classification to show before playback.
+export const featuredTrailerResponse = z.strictObject({
+  trailer: z
+    .strictObject({
+      titleId: z.uuid(),
+      name: z.string(),
+      rating: z.string(),
+      advice: z.string().nullable(),
+      descriptors: z.array(z.string()),
+    })
+    .nullable(),
+});
+export type FeaturedTrailer = NonNullable<z.infer<typeof featuredTrailerResponse>["trailer"]>;
 export const searchLimit = 100;
 const text = z.string().trim().max(searchLimit).optional();
 // q matches part of a title, genre or cast name. genre and cast match one whole name.

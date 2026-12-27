@@ -117,7 +117,9 @@ test("signed-in viewers open the details of a title they may watch", async (t) =
   await t.test("reports an approved, ready trailer but never a draft or unfinished one", async () => {
     const film = await add({ assets: { create: { state: "READY" } } });
     const trailer = async (state, approvedForPreview) => {
-      const asset = await db.playableAsset.create({ data: { titleId: film.id, state } });
+      const asset = await db.playableAsset.create({
+        data: { titleId: film.id, state, providerLibraryId: "matka-demo", providerVideoId: randomUUID() },
+      });
       await db.trailer.create({ data: { titleId: film.id, assetId: asset.id, approvedForPreview } });
     };
     await trailer("READY", false);

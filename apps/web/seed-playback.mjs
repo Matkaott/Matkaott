@@ -36,6 +36,19 @@ try {
       },
     },
   });
+  // A trailer for the same series, so the plans screen and title details have one to play.
+  const titleId = "17d81900-3082-45ed-a862-01718d221700";
+  const assetId = "17d81900-3082-45ed-a862-01718d221710";
+  await fixtureDb.playableAsset.upsert({
+    where: { id: assetId },
+    update: {},
+    create: { id: assetId, titleId, providerLibraryId: "matka-demo", providerVideoId: "trailer", state: "READY" },
+  });
+  await fixtureDb.trailer.upsert({
+    where: { assetId },
+    update: {},
+    create: { titleId, assetId, approvedForPreview: true },
+  });
 } catch (error) {
   // Test files seed in parallel. Losing that race leaves the series in place, which is all we need.
   if (error.code !== "P2002") throw error;

@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./viewer.css";
 import Discovery from "./Discovery";
+import Trailer from "./Trailer";
 import { catalogue } from "./sample-catalogue";
-import { homeResponse, type HomeResponse } from "@matka/contracts/v1";
+import { featuredTrailerResponse, homeResponse, type FeaturedTrailer, type HomeResponse } from "@matka/contracts/v1";
 
 type Stage = "login" | "otp" | "replace" | "plans" | "checkout" | "pending" | "failed" | "receipt" | "home";
 type Device = { id: string; label: string; signedInAt: string; lastSeenAt?: string; current?: boolean };
@@ -270,6 +271,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
   const [orderId, setOrderId] = useState("");
   const [devices, setDevices] = useState<Device[]>([]);
   const [home, setHome] = useState<HomeResponse | null>(null);
+  const [trailer, setTrailer] = useState<FeaturedTrailer | null>(null);
   const [removeId, setRemoveId] = useState("");
   const [notice, setNotice] = useState("");
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -351,6 +353,18 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, [stage, loadPlans]);
+  useEffect(() => {
+    if (stage !== "plans") return;
+    let current = true;
+    // The trailer is optional, so a failure just leaves the plans on their own.
+    void requestJson<unknown>("/api/v1/trailers").then((result) => {
+      const response = featuredTrailerResponse.safeParse(result.data);
+      if (current) setTrailer(result.ok && response.success ? response.data.trailer : null);
+    });
+    return () => {
+      current = false;
+    };
+  }, [stage]);
   useEffect(() => {
     if (!isDevelopment || stage !== "home") return;
     void loadHome();
@@ -839,6 +853,13 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
               <p className="matkaSimulatedNote">Test mode · INR prices · payments are simulated.</p>
             )}
           </div>
+          {!checkout && trailer && (
+            <section className="matkaTrailer" aria-label={`Trailer for ${trailer.name}`}>
+              <h3>{trailer.name}</h3>
+              <p>{[trailer.rating, trailer.advice, ...trailer.descriptors].filter(Boolean).join(" · ")}</p>
+              <Trailer key={trailer.titleId} titleId={trailer.titleId} />
+            </section>
+          )}
           {!checkout && (
             <div className="matkaPlanGrid">
               {plans.length === 0 && (
