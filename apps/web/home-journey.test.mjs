@@ -6,7 +6,7 @@ import sharp from "sharp";
 import { fixtureDb as db } from "../../packages/database/fixtures.mjs";
 import { staffSession, webServer } from "./test-server.mjs";
 
-test("a subscriber sees catalogue artwork in the hero, poster, landscape and ranked rows", { timeout: 90000 }, async (t) => {
+test("a subscriber sees all eight homepage layouts, with catalogue artwork, at every width", { timeout: 90000 }, async (t) => {
   const base = await webServer(t);
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -42,6 +42,7 @@ test("a subscriber sees catalogue artwork in the hero, poster, landscape and ran
     const { id } = await db.title.create({
       data: {
         name, format: "MOVIE", state: "PUBLISHED", rating: "U", indiaAvailable: true,
+        genres: [`Drama ${word}`], credits: { cast: `Actor ${word}` },
         rights: { create: { territory: "IN", startsAt: new Date(0) } },
         assets: { create: { state: "READY" } },
         artworks: {
@@ -76,7 +77,8 @@ test("a subscriber sees catalogue artwork in the hero, poster, landscape and ran
   });
   await publish([
     row("Spotlight", "Hero carousel"), row("Posters", "Portrait"),
-    row("Wide", "Landscape"), row("Ranked", "Top 10", all),
+    row("Wide", "Landscape"), row("Ranked", "Top 10", all), row("Chosen", "Featured"),
+    row("Kinds", "Categories"), row("Faces", "Cast"), row("Billboard", "Banner"),
   ]);
 
   const token = randomBytes(32).toString("base64url");
@@ -152,6 +154,12 @@ test("a subscriber sees catalogue artwork in the hero, poster, landscape and ran
       await page.screenshot({ path: `${process.env.MATKA_SCREENSHOTS}/ranked-${width}.png` });
     assert.equal((await loaded(heroImage)).path.endsWith(width <= 700 ? "/hero_mobile" : "/landscape"), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px`);
+    // Featured and Banner are single large panels, named regions rather than rails.
+    for (const panel of ["Chosen", "Billboard"]) {
+      await page.getByRole("region", { name: panel }).getByRole("heading", { name: names[0] }).waitFor();
+    }
+    await shelf("Kinds").getByRole("button", { name: `Drama ${word}` }).waitFor();
+    await shelf("Faces").getByRole("button", { name: new RegExp(`Actor ${word}`) }).waitFor();
     if (process.env.MATKA_SCREENSHOTS)
       await page.screenshot({ path: `${process.env.MATKA_SCREENSHOTS}/home-${width}.png` });
   }
