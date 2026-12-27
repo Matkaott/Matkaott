@@ -30,6 +30,7 @@ type Plan = {
   nextChargeAt?: string | null;
   hot?: boolean;
   eligible: boolean;
+  eligibleFrom?: string | null;
 };
 type Order = {
   orderId: string;
@@ -910,7 +911,11 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
                     </span>
                   )}
                   {!plan.eligible && (
-                    <span className="matkaUnavailable">Unavailable with your current access</span>
+                    <span className="matkaUnavailable">
+                      {plan.eligibleFrom
+                        ? `Available from ${indiaDate(plan.eligibleFrom)}`
+                        : "Unavailable with your current access"}
+                    </span>
                   )}
                   <span className="matkaRadio" aria-hidden="true">
                     {planKey(plan) === selectedKey && <Icon kind="check" />}

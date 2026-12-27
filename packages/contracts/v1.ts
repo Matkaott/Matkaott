@@ -68,6 +68,7 @@ export const plansResponse = z.strictObject({
     nextChargeAt: z.iso.datetime().nullable().optional(),
     hot: z.boolean().optional(),
     eligible: z.boolean(),
+    eligibleFrom: z.iso.datetime().nullable().optional(),
   })),
   page: pageInfo,
 });
