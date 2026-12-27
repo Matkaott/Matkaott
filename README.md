@@ -246,7 +246,10 @@ Use fictional data in an isolated development database. The integration
 test in [commerce.test.mjs](apps/web/commerce.test.mjs) creates a plan,
 version and INR offer. The runtime can read those terms but cannot edit them.
 The simulation uses the proposed 395-day prepaid cap unless overridden by
-MATKA_MAX_PREPAID_DAYS. No prices, commercial policies or declarations
+MATKA_MAX_PREPAID_DAYS. A pack is refused before any charge when the days
+left, rounded up, plus its duration exceed the cap. `GET /api/v1/plans` then
+gives `eligibleFrom`, the time it fits, or null when waiting will not help.
+Lowering the cap never shortens access already bought. No prices, commercial policies or declarations
 are approved for live use by this configuration.
 
 1. Send the viewer session cookie with requests. Pass the offerVersion from

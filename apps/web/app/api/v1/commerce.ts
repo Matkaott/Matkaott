@@ -95,11 +95,19 @@ async function purchaseState(tx: Tx, accountId: string, now: Date) {
   const remaining = through ? Math.ceil((through.getTime() - now.getTime()) / day) : 0;
   const renewing = await tx.subscription.findFirst({ where: { accountId, status: "ACTIVE" } });
   const pending = await tx.order.findFirst({ where: { accountId, status: "PENDING" } });
-  const eligible = (offer: { durationDays: number; billingMethod: string }) =>
-    !renewing && !pending && (offer.billingMethod === "RECURRING"
-      ? remaining === 0
-      : Number.isSafeInteger(cap) && remaining + offer.durationDays <= cap);
-  return { eligible, startsAt: through ?? now };
+  // How many days may still be left when this offer is bought. Auto-renew waits for none.
+  const room = (offer: { durationDays: number; billingMethod: string }) =>
+    offer.billingMethod === "RECURRING" ? 0 : Number.isSafeInteger(cap) ? cap - offer.durationDays : -1;
+  const eligible = (offer: Parameters<typeof room>[0]) =>
+    !renewing && !pending && room(offer) >= 0 && remaining <= room(offer);
+  // When an offer refused only for the time left can be bought. Null when waiting alone will not help.
+  const eligibleFrom = (offer: Parameters<typeof room>[0]) => {
+    const spare = room(offer);
+    return !renewing && !pending && through && spare >= 0 && remaining > spare
+      ? new Date(through.getTime() - spare * day).toISOString()
+      : null;
+  };
+  return { eligible, eligibleFrom, startsAt: through ?? now };
 }
 
 export async function listPlans(request: Request) {
@@ -113,7 +121,7 @@ export async function listPlans(request: Request) {
     if (!accountId) return response({ items: [], page: { limit, offset, nextOffset: null } });
     const db = await database();
     const now = new Date();
-    const { eligible, startsAt } = await purchaseState(db, accountId, now);
+    const { eligible, eligibleFrom, startsAt } = await purchaseState(db, accountId, now);
     // Select across all pages so the two billing methods cannot both carry the badge.
     const badge = await db.offer.findFirst({
       where: { ...active(now), plan: { archivedAt: null, hot: true } },
@@ -136,6 +144,7 @@ export async function listPlans(request: Request) {
       billingMethod: offer.billingMethod,
       hot: offer.id === badge?.id,
       eligible: eligible(offer),
+      eligibleFrom: eligibleFrom(offer),
     }));
     return response(plansResponse.parse({
       items, page: { limit, offset, nextOffset: offers.length > limit ? offset + limit : null },
