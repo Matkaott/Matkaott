@@ -259,7 +259,9 @@ player stops, says so and offers a retry. Streams have no captions yet.
 
 `apps/web/stream-journey.test.mjs` plays a synthetic clip in Chromium through a
 stand-in pull zone (`fake-stream.mjs`) that checks each link's signature and expiry.
-Nothing has been streamed from Bunny itself yet.
+The same kind of clip has also been played from a real Bunny library by hand, past the expiry
+of its first link. A cleared title is still to be tried
+([issue 13](https://github.com/Matkaott/Matkaott/issues/13)).
 
 ### Release check
 
