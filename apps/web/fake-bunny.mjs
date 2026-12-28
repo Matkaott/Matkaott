@@ -52,8 +52,11 @@ export async function fakeBunny(t) {
     if (method === "POST") {
       video.size = Number(headers["upload-length"]);
       video.offset = 0;
+      video.keptUntil = Number(authorizationexpire);
       return reply(201, { Location: `/tusupload/${videoid}` });
     }
+    // A newer permission does not keep an unfinished upload past the one it began with.
+    if (!(video.keptUntil > Date.now() / 1000)) return reply(404);
     if (method === "HEAD") return reply(200, { "Upload-Offset": video.offset, "Upload-Length": video.size });
     if (Number(headers["upload-offset"]) !== video.offset) return reply(409);
     video.resumedAt = video.offset;

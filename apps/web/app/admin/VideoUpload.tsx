@@ -121,7 +121,10 @@ export default function VideoUpload({
   return (
     <fieldset className="stack">
       <legend>Upload video</legend>
-      <small>To continue after a reload, choose the same file again.</small>
+      <small>
+        To continue after a reload, choose the same file again. An upload interrupted more than an hour after it began
+        starts again.
+      </small>
       <label>
         Video file
         <input

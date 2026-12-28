@@ -188,7 +188,9 @@ server creates a Bunny video named after the asset ID, links it to the asset and
 signs an upload for that video only. The browser sends the file straight to
 Bunny with [resumable uploads](https://bunny.net/docs/stream/tus-resumable-uploads)
 and never sees the API key. Lost connections retry by themselves. To continue
-after a pause or reload, choose the same file again. A failed video is replaced by
+after a pause or reload, choose the same file again. A permission lasts one hour,
+and Bunny discards a part-sent upload once the permission that began it has expired. An
+upload interrupted later than that starts from the beginning. A failed video is replaced by
 a new one, and the failed one stays in Bunny for inspection.
 
 Uploading to a live or scheduled title also needs `publish.write`, because its

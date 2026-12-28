@@ -7,7 +7,8 @@ import { denied, invalid, json, response, unavailable } from "../library/_lib";
 import { denyRelease, editTitle, needsPublisher } from "../library/publication";
 import { authorize } from "../staff";
 
-// Long uploads ask again, so a permission taken away stops them within the hour.
+// Bunny accepts a permission until it expires, even once the video is ready, so it must not last long.
+// It also discards an unfinished upload when the permission that began it expires.
 const uploadSeconds = 3600;
 const action = "asset.upload";
 

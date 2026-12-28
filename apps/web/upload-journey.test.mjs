@@ -72,8 +72,16 @@ test("staff upload a video, lose the connection and continue after a reload", as
   await fixtureDb.playableAsset.update({ where: { id: asset.id }, data: { state: "FAILED" } });
   await button("Check status").click();
   await page.getByText("The provider could not process this video. Try again or choose another file.").waitFor();
+  // An upload interrupted for longer than its permission lasts starts again by itself.
+  bunny.cutAfter = Math.floor(size / 2);
+  await page.route("**/tusupload/**", (route) => (bunny.cutAfter ? route.continue() : route.abort()));
   await button("Retry upload").click();
+  while (bunny.cutAfter) await page.waitForTimeout(50);
+  const second = [...bunny.videos.values()].at(-1);
+  second.keptUntil = 0;
+  await page.unroute("**/tusupload/**");
   await page.getByText("The provider is processing the video.").waitFor();
+  assert.equal(second.resumedAt, 0);
   const replaced = await fixtureDb.playableAsset.findUniqueOrThrow({ where: { id: asset.id } });
   assert.notEqual(replaced.providerVideoId, video.guid);
   assert.equal(bunny.videos.get(replaced.providerVideoId).offset, size);
