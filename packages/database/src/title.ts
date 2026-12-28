@@ -164,3 +164,22 @@ export async function withdrawExpiredTitle(tx: Tx, titleId: string) {
   });
   return true;
 }
+
+// Someone replaced the file behind a finished video, so its approval no longer covers what
+// viewers would see. A trailer only loses its own approval. The caller holds the title lock.
+export async function returnReplacedVideo(tx: Tx, titleId: string, assetId: string) {
+  const { state, revision } = await tx.title.findUniqueOrThrow({
+    where: { id: titleId }, select: { state: true, revision: true },
+  });
+  const action = "video_replaced";
+  const reason = "Video file replaced after processing";
+  if (await tx.trailer.count({ where: { assetId } })) {
+    await tx.trailer.updateMany({ where: { assetId }, data: { approvedForPreview: false } });
+    await auditTitle(tx, null, titleId, action, reason, { revision });
+    return;
+  }
+  await recordTitle(tx, null, titleId, {
+    action, reason, note: reason, revision: revision + 1,
+    state: state === "DRAFT" || state === "WITHDRAWN" ? state : "REVIEW",
+  });
+}

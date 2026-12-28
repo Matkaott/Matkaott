@@ -32,7 +32,7 @@ export async function fakeBunny(t) {
         for await (const chunk of request) chunks.push(chunk);
         if (bunny.failCreate) return reply(500);
         const guid = randomUUID();
-        videos.set(guid, { guid, title: JSON.parse(Buffer.concat(chunks)).title, status: 0, length: 0, offset: 0 });
+        videos.set(guid, { guid, title: JSON.parse(Buffer.concat(chunks)).title, status: 0, length: 0, offset: 0, originalHash: null });
         return reply(200, { "Content-Type": "application/json" }, videos.get(guid));
       }
       const video = videos.get(api[2]);

@@ -121,7 +121,7 @@ test("the worker catches up with Bunny when callbacks are lost", async (t) => {
   const bunny = await fakeBunny(t);
   const add = async (status, length = 0, data = {}) => {
     const guid = randomUUID();
-    if (status !== null) bunny.videos.set(guid, { guid, status, length });
+    if (status !== null) bunny.videos.set(guid, { guid, status, length, originalHash: null });
     return newAsset(bunny.library, guid, data);
   };
   const waiting = await add(0);
@@ -166,4 +166,73 @@ test("the worker catches up with Bunny when callbacks are lost", async (t) => {
   });
   await runVideoReconciliation();
   assert.deepEqual(await summary(encoding), ["READY", 12]);
+});
+
+test("a video replaced after it was ready goes back for review", async (t) => {
+  const { runVideoReconciliation } = await import("../worker/dist/video.js");
+  const { db, reportVideo } = await import("@matka/database");
+  t.after(() => Promise.all([db.$disconnect(), fixtureDb.$disconnect()]));
+  const bunny = await fakeBunny(t);
+  const add = async (state, { trailer = false, publishAt = null } = {}) => {
+    const guid = randomUUID();
+    bunny.videos.set(guid, { guid, status: 4, length: 30, originalHash: "A1" });
+    const title = await fixtureDb.title.create({
+      data: { name: `Replaced ${randomUUID()}`, format: "MOVIE", state, publishAt },
+    });
+    const asset = await fixtureDb.playableAsset.create({
+      data: { titleId: title.id, providerLibraryId: bunny.library, providerVideoId: guid, state: "READY" },
+    });
+    if (trailer) await fixtureDb.trailer.create({ data: { titleId: title.id, assetId: asset.id, approvedForPreview: true } });
+    return { guid, assetId: asset.id, titleId: title.id };
+  };
+  const recheck = async () => {
+    await fixtureDb.playableAsset.updateMany({ where: { providerLibraryId: bunny.library }, data: { providerCheckedAt: null } });
+    await runVideoReconciliation();
+  };
+  const title = ({ titleId }) => fixtureDb.title.findUniqueOrThrow({
+    where: { id: titleId }, include: { revisions: true, trailers: true, assets: true },
+  });
+
+  const live = await add("PUBLISHED");
+  const approved = await add("READY");
+  const scheduled = await add("SCHEDULED", { publishAt: new Date(Date.now() + 3600000) });
+  const reviewed = await add("REVIEW");
+  const draft = await add("DRAFT");
+  const withTrailer = await add("PUBLISHED", { trailer: true });
+  const all = [live, approved, scheduled, reviewed, draft, withTrailer];
+  await recheck();
+  await recheck();
+  for (const item of all) assert.equal((await title(item)).revision, 1, "the same file changes nothing");
+
+  // Bunny keeps the video ID, so only the file's hash shows the change.
+  for (const { guid } of all) Object.assign(bunny.videos.get(guid), { originalHash: "B2", length: 45 });
+  await recheck();
+  const states = [["REVIEW", 2], ["REVIEW", 2], ["REVIEW", 2], ["REVIEW", 2], ["DRAFT", 2], ["PUBLISHED", 1]];
+  for (const [index, item] of all.entries()) {
+    const { state, revision, publishAt, assets } = await title(item);
+    assert.deepEqual([state, revision], states[index]);
+    assert.equal(publishAt, null);
+    assert.deepEqual([assets[0].state, assets[0].durationSeconds], ["READY", 45]);
+  }
+  assert.deepEqual((await title(live)).revisions.map(({ action, staffId }) => [action, staffId]), [["video_replaced", null]]);
+  assert.equal((await title(withTrailer)).trailers[0].approvedForPreview, false, "a trailer loses its own approval instead");
+  const audit = await fixtureDb.staffAuditRecord.findMany({ where: { resourceId: { in: all.map(({ titleId }) => titleId) } } });
+  assert.equal(audit.length, all.length);
+
+  // Once staff approve the new file, it is the one later checks compare with.
+  await fixtureDb.title.update({ where: { id: live.titleId }, data: { state: "PUBLISHED" } });
+  await recheck();
+  assert.equal((await title(live)).state, "PUBLISHED");
+
+  // News about a finished video has it checked at once. A new video starts afresh.
+  const where = { id: live.assetId };
+  await fixtureDb.playableAsset.update({ where, data: { providerCheckedAt: new Date() } });
+  const report = (...args) => db.$transaction((tx) => reportVideo(tx, { libraryId: bunny.library, videoId: live.guid }, ...args));
+  await report("PROCESSING", { at: new Date() });
+  assert.deepEqual([(await read(live.assetId)).state, (await read(live.assetId)).providerCheckedAt], ["READY", null]);
+  await report("DELETED", { at: new Date() });
+  await report("READY", { at: new Date() });
+  bunny.videos.get(live.guid).originalHash = "C3";
+  await recheck();
+  assert.equal((await title(live)).state, "PUBLISHED");
 });

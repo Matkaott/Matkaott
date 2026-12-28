@@ -60,10 +60,11 @@ function apiReport(status: number): Report | null {
 
 export async function findVideo(library: Library, videoId: string) {
   const result = await call(library, "GET", videoId);
-  if (result.status === 404) return { report: "DELETED" as const, seconds: 0 };
+  if (result.status === 404) return { report: "DELETED" as const, seconds: 0, fileHash: null };
   if (!result.ok) throw new Error(`Bunny refused a status check (${result.status})`);
-  const video = z.object({ status: z.int(), length: z.int() }).parse(await result.json());
-  return { report: apiReport(video.status), seconds: video.length };
+  const video = z.object({ status: z.int(), length: z.int(), originalHash: z.string().nullish() })
+    .parse(await result.json());
+  return { report: apiReport(video.status), seconds: video.length, fileHash: video.originalHash || null };
 }
 
 // Bunny signs the exact body with the library's read-only key. Development may use a test

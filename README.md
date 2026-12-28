@@ -195,8 +195,9 @@ Uploading to a live or scheduled title also needs `publish.write`, because its
 video becomes available once processed. An approved title returns to draft.
 
 `apps/web/uploads.test.mjs` and `apps/web/upload-journey.test.mjs` run against a
-local stand-in for Bunny in `fake-bunny.mjs`. No upload to Bunny itself has been
-made yet ([issue 13](https://github.com/Matkaott/Matkaott/issues/13)).
+local stand-in for Bunny in `fake-bunny.mjs`. A synthetic clip has been uploaded to
+a real library by hand. A cleared title is still to be tried
+([issue 13](https://github.com/Matkaott/Matkaott/issues/13)).
 
 ### Video status
 
@@ -208,9 +209,18 @@ A ready video stays ready unless Bunny reports it deleted. Then the asset is mar
 failed, leaves the catalogue and accepts a new upload.
 
 With `MATKA_BUNNY_LIBRARY_ID` and `MATKA_BUNNY_API_KEY` set, the worker also asks
-Bunny about unfinished videos every five minutes, so a lost callback cannot leave
-one stuck. It fetches the running time once a video is ready. Neither route
-publishes a title.
+Bunny about its videos every five minutes, so a lost callback cannot leave one
+stuck. It fetches the running time once a video is ready. Neither route publishes
+a title.
+
+Bunny accepts a new file for a finished video while an upload permission for it is
+still valid, and keeps the same video ID. The worker compares the SHA-256 hash Bunny
+reports (`originalHash`) with the one it first saw. If the file changed, a title that
+was approved, scheduled or published returns to review and leaves the catalogue, for a
+series as a whole. A replaced trailer loses only its preview approval. The title's
+history records `video_replaced`. A callback about a finished video prompts this check
+within seconds. Without callbacks it can take five minutes, or longer with more than
+about 600 videos. It cannot work if Bunny reports no hash for the original file.
 
 Both follow [Bunny's webhook format](https://bunny.net/docs/stream/webhooks) and are
 tested with a local stand-in. No callback from Bunny itself has been received yet.
