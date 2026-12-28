@@ -88,11 +88,14 @@ test("the player streams from signed links", { timeout: 150000 }, async (t) => {
     await until("the chosen quality is requested", () => cdn.served.at(-1).path.includes("/180p/"));
 
     // The delivery network can refuse a viewer our own checks allow, such as one outside India.
-    cdn.refuse = true;
+    // Only the part jumped to is refused. Paused, the player loads about 30 seconds ahead and
+    // stays short of it, so a slow machine cannot meet the refusal before the jump.
+    await button("Pause").click();
+    cdn.refuseFrom = 54;
     await player.getByLabel("Seek").fill("55");
     await player.getByText(/^The video service refused playback\./).waitFor();
     assert.equal(await player.locator("video").count(), 0);
-    cdn.refuse = false;
+    cdn.refuseFrom = Infinity;
     await button("Retry playback").click();
     await button("Pause").waitFor();
     assert.ok((await position()) >= 55, "playback continues from the same place");

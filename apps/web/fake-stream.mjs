@@ -20,11 +20,11 @@ const playlist = [
 
 // A stand-in for a Bunny pull zone with token authentication, for one browser context. It checks
 // every request against https://bunny.net/docs/cdn/security/token-authentication/advanced and
-// never contacts Bunny.
+// never contacts Bunny. Segments that start at `refuseFrom` seconds or later are refused.
 export async function fakeStream(context) {
   const cdn = {
     library: String(randomInt(1, 1e9)), host: "vz-test.b-cdn.net", key: randomUUID(), video: randomUUID(),
-    refuse: false, unreachable: false, served: [], refused: [],
+    refuseFrom: Infinity, unreachable: false, served: [], refused: [],
   };
   const folder = `/${cdn.video}/`;
   await context.route(`https://${cdn.host}/**`, (route) => {
@@ -35,18 +35,19 @@ export async function fakeStream(context) {
       url.match(/^https:\/\/[^/]+\/bcdn_token=HS256-([\w-]+)&token_countries=IN&token_path=[^&/]+&expires=(\d+)(\/.*)$/) ?? [];
     const expected = createHmac("sha256", cdn.key)
       .update(`${folder}${expires}token_countries=IN&token_path=${folder}`).digest("base64url");
+    const file = path?.slice(folder.length) ?? "";
+    // The setup part, init.mp4, has no number.
+    const segment = Number(file.match(/video(\d+)\.m4s$/)?.[1] ?? -1);
     const headers = { "Access-Control-Allow-Origin": "*" };
     const request = { path, expires: Number(expires) * 1000, at: Date.now() };
-    if (cdn.refuse || token !== expected || !path.startsWith(folder) || request.expires <= request.at) {
+    if (segment * 2 >= cdn.refuseFrom || token !== expected || !path.startsWith(folder) || request.expires <= request.at) {
       cdn.refused.push(request);
       return route.fulfill({ status: 403, headers });
     }
     cdn.served.push(request);
-    const file = path.slice(folder.length);
     if (file === "playlist.m3u8") return route.fulfill({ headers, contentType: "application/vnd.apple.mpegurl", body: master });
     if (file.endsWith(".m3u8")) return route.fulfill({ headers, contentType: "application/vnd.apple.mpegurl", body: playlist });
-    const index = file.endsWith("init.mp4") ? 0 : Number(file.match(/video(\d+)\.m4s$/)[1]) + 1;
-    return route.fulfill({ headers, contentType: "video/mp4", body: part(index * 2) });
+    return route.fulfill({ headers, contentType: "video/mp4", body: part((segment + 1) * 2) });
   });
   return cdn;
 }
