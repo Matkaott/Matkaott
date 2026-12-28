@@ -187,10 +187,12 @@ In the Library, choose **Add video** or **Add trailer**, then pick a file. The
 server creates a Bunny video named after the asset ID, links it to the asset and
 signs an upload for that video only. The browser sends the file straight to
 Bunny with [resumable uploads](https://bunny.net/docs/stream/tus-resumable-uploads)
-and never sees the API key. Lost connections retry by themselves. To continue
+and never sees the API key. The file goes in 8 MB pieces, because Bunny keeps only
+completed ones. Lost connections retry by themselves, from the last completed piece. To continue
 after a pause or reload, choose the same file again. A permission lasts one hour,
 and Bunny discards a part-sent upload once the permission that began it has expired. An
-upload interrupted later than that starts from the beginning. A failed video is replaced by
+upload that takes longer than that starts from the beginning, so a film needs a connection
+that can send it within the hour. A failed video is replaced by
 a new one, and the failed one stays in Bunny for inspection.
 
 Uploading to a live or scheduled title also needs `publish.write`, because its

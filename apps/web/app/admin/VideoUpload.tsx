@@ -12,6 +12,9 @@ const failures: Record<number, string> = {
   409: "Another editor started this upload. Retry to continue it.",
 };
 
+// Bunny keeps completed pieces only, so a lost connection costs at most this much.
+const pieceBytes = 8 * 1024 * 1024;
+
 async function requestGrant(assetId: string): Promise<UploadGrant> {
   const result = await fetch("/api/v1/admin/uploads", {
     method: "POST",
@@ -83,6 +86,7 @@ export default function VideoUpload({
       let grant = first;
       const next = new tus.Upload(video, {
         endpoint: first.endpoint,
+        chunkSize: pieceBytes,
         retryDelays: [0, 1000, 3000, 5000, 10000, 20000],
         metadata: { filetype: video.type, title: assetId },
         // The video ID keeps a replacement upload from continuing a failed one.
@@ -100,7 +104,13 @@ export default function VideoUpload({
         onProgress: (sent, total) => {
           if (current()) setProgress(Math.floor((sent / total) * 100));
         },
-        onError: () => fail("The upload stopped. Check your connection and retry."),
+        onError: (cause) =>
+          fail(
+            // Bunny forgets an unfinished upload when the permission that began it expires.
+            "originalResponse" in cause && cause.originalResponse?.getStatus() === 404
+              ? "This upload took longer than an hour and has to start again. Try a faster connection."
+              : "The upload stopped. Check your connection and retry.",
+          ),
         onSuccess: () => {
           if (!current()) return;
           upload.current = null;

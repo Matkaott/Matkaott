@@ -7,7 +7,7 @@ export async function fakeBunny(t) {
   const library = String(Math.floor(Math.random() * 1e9) + 1);
   const key = randomUUID();
   const videos = new Map();
-  const bunny = { library, key, videos, failCreate: false, cutAfter: 0, deleted: [], delay: 0 };
+  const bunny = { library, key, videos, failCreate: false, cutAfter: 0, offline: false, deleted: [], delay: 0 };
 
   const server = createServer(async (request, response) => {
     const { method, url, headers } = request;
@@ -22,6 +22,7 @@ export async function fakeBunny(t) {
       });
       response.end(body && JSON.stringify(body));
     };
+    if (bunny.offline && url.startsWith("/tusupload")) return request.destroy();
     if (method === "OPTIONS") return reply(204);
 
     const api = url.match(/^\/library\/(\d+)\/videos(?:\/([\w-]+))?$/);
@@ -59,15 +60,20 @@ export async function fakeBunny(t) {
     if (!(video.keptUntil > Date.now() / 1000)) return reply(404);
     if (method === "HEAD") return reply(200, { "Upload-Offset": video.offset, "Upload-Length": video.size });
     if (Number(headers["upload-offset"]) !== video.offset) return reply(409);
-    video.resumedAt = video.offset;
-    for await (const chunk of request) {
-      video.offset += chunk.length;
-      // Drops the connection part way, as a poor network would.
-      if (bunny.cutAfter && video.offset >= bunny.cutAfter) {
+    video.pieces = [...(video.pieces ?? []), video.offset];
+    let received = video.offset;
+    // Pausing drops the connection too, which loses the unfinished piece.
+    request.on("error", () => {});
+    for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+      received += chunk.length;
+      // Loses the connection part way until a test restores it. Bunny keeps completed pieces only.
+      if (bunny.cutAfter && received >= bunny.cutAfter) {
         bunny.cutAfter = 0;
+        bunny.offline = true;
         return request.destroy();
       }
     }
+    video.offset = received;
     if (video.offset === video.size) video.status = 1;
     return reply(204, { "Upload-Offset": video.offset });
   });
