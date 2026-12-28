@@ -36,6 +36,9 @@ importers:
       '@matka/database':
         specifier: workspace:*
         version: link:../../packages/database
+      hls.js:
+        specifier: 1.7.5
+        version: 1.7.5
       next:
         specifier: 16.5.3
         version: 16.5.3(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -953,6 +956,9 @@ packages:
 
   graphmatch@1.1.1:
     resolution: {integrity: sha512-5ykVn/EXM1hF0XCaWh05VbYvEiOL2lY1kBxZtaYsyvjp7cmWOU1XsAdfQBwClraEofXDT197lFbXOEVMHpvQOg==}
+
+  hls.js@1.7.5:
+    resolution: {integrity: sha512-QeE7+eC4fQ5LoeUbfg86tf6M5Nr9LMPMtRCRN42SsKM7AAKGjNULFFlWfKlNZDtBbFBmwQ8VM/pKIcx7TvNE5g==}
 
   iconv-lite@0.7.3:
     resolution: {integrity: sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ==}
@@ -2069,6 +2075,8 @@ snapshots:
   grammex@3.1.13: {}
 
   graphmatch@1.1.1: {}
+
+  hls.js@1.7.5: {}
 
   iconv-lite@0.7.3:
     dependencies:

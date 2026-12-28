@@ -1,10 +1,20 @@
 "use client";
+import { streamResponse } from "@matka/contracts/v1";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import s from "./DemoPlayer.module.css";
+import { attachStream, type Stream } from "./stream";
 
 export type Episode = { assetId: string; number: number; name: string; seconds: number };
 export type Series = { name: string; rating: string; descriptors: string[]; episodes: Episode[] };
-type Grant = { generation: string; token: string; expiresAt: string; resumeSeconds: number };
+type Grant = {
+  generation: string;
+  token: string;
+  expiresAt: string;
+  resumeSeconds: number;
+  // Null until the provider has reported the running time.
+  durationSeconds: number | null;
+  delivery: "CLIP" | "STREAM";
+};
 type Lease = Grant & { assetId: string };
 type Conflict = { generation: string; deviceLabel: string };
 
@@ -16,6 +26,14 @@ async function post(action: string, body: object, timeout = 6000) {
     signal: AbortSignal.timeout(timeout),
     keepalive: action === "stop",
   });
+}
+
+const clipHeights = [180, 360];
+
+function clock(seconds: number) {
+  const parts = [Math.floor(seconds / 60) % 60, seconds % 60].map((part) => String(part).padStart(2, "0"));
+  const hours = Math.floor(seconds / 3600);
+  return hours ? `${hours}:${parts.join(":")}` : parts.join(":").replace(/^0/, "");
 }
 
 function credentials(grant: Grant) {
@@ -34,6 +52,10 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
   const [message, setMessage] = useState("");
   const [finished, setFinished] = useState(false);
   const [source, setSource] = useState("");
+  // Numbers each attachment of a stream, so a retry gets a fresh video element. 0 is none.
+  const [attachment, setAttachment] = useState(0);
+  const [heights, setHeights] = useState(clipHeights);
+  const [length, setLength] = useState(0);
   const [mark, setMark] = useState("");
   const [playing, setPlaying] = useState(false);
   const [seconds, setSeconds] = useState(0);
@@ -47,6 +69,9 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
   const dialog = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const lease = useRef<Lease | null>(null);
+  const link = useRef("");
+  const attachments = useRef(0);
+  const stream = useRef<Stream | null>(null);
   const pending = useRef(Promise.resolve());
   const position = useRef(0);
   const expiry = useRef(0);
@@ -72,6 +97,28 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
     [source],
   );
 
+  useEffect(() => {
+    if (!attachment || !video.current) return;
+    const attached = attachStream(video.current, {
+      link: () => link.current,
+      position: position.current,
+      onHeights: chooseHeights,
+      onHeightChange: setResolution,
+      onStop: stopStream,
+    });
+    stream.current = attached;
+    return () => {
+      stream.current = null;
+      attached.destroy();
+    };
+  }, [attachment]);
+
+  function clearVideo() {
+    link.current = "";
+    setSource("");
+    setAttachment(0);
+  }
+
   function clearLease() {
     window.clearTimeout(expiry.current);
     window.clearInterval(timer.current);
@@ -79,7 +126,7 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
     lease.current = null;
     interrupted.current = false;
     resumePlaying.current = true;
-    setSource("");
+    clearVideo();
     setPlaying(false);
     setMark("");
   }
@@ -132,14 +179,37 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
     if (lease.current !== current) return;
     accept({ ...current, ...renewed });
     if (interrupted.current && navigator.onLine) return media(selectedQuality.current);
-    setMessage((previous) => (previous.startsWith("Connection interrupted") ? "" : previous));
+    // Without a video the viewer still needs the retry button, which comes with a message.
+    const recovered = video.current ? "" : "Video unavailable. Retry playback.";
+    setMessage((previous) => (previous.startsWith("Connection interrupted") ? recovered : previous));
+    // Renewing with every lease leaves room for missed heartbeats and does not rely on this device's clock.
+    if (link.current && !(await renewLink())) return;
     await save();
+  }
+
+  async function renewLink() {
+    const current = lease.current;
+    if (!current) return false;
+    const result = await post("stream", credentials(current));
+    if (lease.current !== current) return false;
+    if (result.ok) {
+      link.current = streamResponse.parse(await result.json()).url;
+      return true;
+    }
+    if (result.status === 403 || result.status === 409) deny();
+    else setMessage("Connection interrupted. Retrying soon.");
+    return false;
   }
 
   async function media(mode = quality) {
     const current = lease.current;
     if (!current) return;
     setMessage("Loading video…");
+    if (current.delivery === "STREAM") {
+      if (!(await renewLink()) || !navigator.onLine || !dialog.current?.open) return;
+      interrupted.current = false;
+      return setAttachment(++attachments.current);
+    }
     async function fetchVideo(grant: Grant, quality: number, timeout?: number) {
       const result = await post("media", { ...credentials(grant), quality }, timeout);
       if (result.ok) return result.blob();
@@ -187,7 +257,9 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
       return;
     }
     accept({ ...grant, assetId: item.assetId });
-    position.current = grant.resumeSeconds >= 30 ? 0 : grant.resumeSeconds;
+    position.current = grant.durationSeconds && grant.resumeSeconds >= grant.durationSeconds ? 0 : grant.resumeSeconds;
+    setLength(grant.durationSeconds ?? 0);
+    if (grant.delivery === "CLIP") chooseHeights(clipHeights);
     setSeconds(position.current);
     setMark(grant.generation.slice(0, 8).toUpperCase());
     timer.current = window.setInterval(() => enqueue(heartbeat), 8000);
@@ -210,6 +282,29 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
     }
   }
 
+  // Keeps the viewer's choice of quality when the new video has it.
+  const chooseHeights = useEffectEvent((available: number[]) => {
+    setHeights(available);
+    const chosen = Number(selectedQuality.current);
+    if (chosen && available.includes(chosen)) return stream.current?.setHeight(chosen);
+    selectedQuality.current = "Auto";
+    setQuality("Auto");
+  });
+  const stopStream = useEffectEvent((reason: string) => {
+    resumePlaying.current = true;
+    clearVideo();
+    setPlaying(false);
+    setMessage(reason);
+  });
+  const offline = useEffectEvent(() => {
+    if (!lease.current) return;
+    if (video.current) resumePlaying.current = !video.current.paused;
+    interrupted.current = true;
+    video.current?.pause();
+    setPlaying(false);
+    clearVideo();
+    setMessage("Offline. Checking access when you reconnect…");
+  });
   const online = useEffectEvent(() => {
     if (interrupted.current) enqueue(heartbeat);
   });
@@ -222,15 +317,6 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
   });
 
   useEffect(() => {
-    function offline() {
-      if (!lease.current) return;
-      if (video.current) resumePlaying.current = !video.current.paused;
-      interrupted.current = true;
-      video.current?.pause();
-      setPlaying(false);
-      setSource("");
-      setMessage("Offline. Checking access when you reconnect…");
-    }
     function resize() {
       setFullscreen(document.fullscreenElement === stage.current);
     }
@@ -279,9 +365,18 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
 
   function seek(value: number) {
     if (!video.current) return;
-    position.current = Math.min(30, Math.max(0, value));
+    position.current = Math.min(length, Math.max(0, value));
     video.current.currentTime = position.current;
     setSeconds(position.current);
+  }
+
+  // The provider may not have reported a running time, so the video has to tell us.
+  function learnLength({ duration }: HTMLVideoElement) {
+    if (lease.current?.durationSeconds || !Number.isFinite(duration)) return;
+    const whole = Math.floor(duration);
+    setLength(whole);
+    // A finished video starts again.
+    if (position.current >= whole) position.current = 0;
   }
 
   async function toggleFullscreen() {
@@ -318,17 +413,19 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
         <p>
           {series.rating} · {series.descriptors.join(" · ")}
         </p>
-        {source && (
+        {(source || attachment > 0) && (
           <>
             <div className={s.screen}>
               <video
+                key={attachment}
                 ref={video}
-                src={source}
+                src={source || undefined}
                 playsInline
                 disablePictureInPicture
                 disableRemotePlayback
                 controlsList="nodownload nofullscreen noremoteplayback"
                 onLoadedMetadata={(e) => {
+                  learnLength(e.currentTarget);
                   e.currentTarget.currentTime = position.current;
                   e.currentTarget.playbackRate = speed;
                   e.currentTarget.volume = volume;
@@ -347,7 +444,7 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
                 onWaiting={() => setMessage("Buffering…")}
                 onError={() => setMessage("Video unavailable. Retry playback.")}
                 onTimeUpdate={(e) => {
-                  position.current = Math.min(30, Math.floor(e.currentTarget.currentTime));
+                  position.current = Math.min(length || Infinity, Math.floor(e.currentTarget.currentTime));
                   setSeconds(position.current);
                 }}
                 onPause={(event) => {
@@ -355,7 +452,7 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
                   if (!event.currentTarget.ended && dialog.current?.open) enqueue(save);
                 }}
                 onEnded={() => {
-                  position.current = 30;
+                  position.current = length;
                   enqueue(async () => {
                     await stop();
                     setFinished(true);
@@ -363,7 +460,8 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
                   });
                 }}
               >
-                <track kind="captions" srcLang="en" label="English" src="/demo.vtt" />
+                {/* These captions belong to the demo clips. Streams have none to offer yet. */}
+                <track kind="captions" srcLang="en" label="English" src={source ? "/demo.vtt" : undefined} />
               </video>
               <span className={s.mark}>MATKA · {mark}</span>
             </div>
@@ -375,12 +473,14 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
                 aria-label="Seek"
                 type="range"
                 min="0"
-                max="30"
+                max={length}
                 value={seconds}
-                aria-valuetext={`${seconds} seconds of 30`}
+                aria-valuetext={`${seconds} seconds of ${length}`}
                 onChange={(e) => seek(e.target.valueAsNumber)}
               />
-              <span>0:{String(seconds).padStart(2, "0")} / 0:30</span>
+              <span>
+                {clock(seconds)} / {clock(length)}
+              </span>
               <label>
                 Volume{" "}
                 <input
@@ -395,16 +495,18 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
                   }}
                 />
               </label>
-              <button
-                type="button"
-                aria-pressed={captions}
-                onClick={() => {
-                  if (video.current) video.current.textTracks[0].mode = captions ? "disabled" : "showing";
-                  setCaptions(!captions);
-                }}
-              >
-                Captions
-              </button>
+              {source && (
+                <button
+                  type="button"
+                  aria-pressed={captions}
+                  onClick={() => {
+                    if (video.current) video.current.textTracks[0].mode = captions ? "disabled" : "showing";
+                    setCaptions(!captions);
+                  }}
+                >
+                  Captions
+                </button>
+              )}
               <label>
                 Speed{" "}
                 <select
@@ -429,12 +531,16 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
                     const mode = e.target.value;
                     selectedQuality.current = mode;
                     setQuality(mode);
-                    enqueue(() => media(mode));
+                    if (stream.current) stream.current.setHeight(Number(mode) || null);
+                    else enqueue(() => media(mode));
                   }}
                 >
                   <option value="Auto">Auto ({resolution}p)</option>
-                  <option value="180">180p</option>
-                  <option value="360">360p</option>
+                  {heights.map((height) => (
+                    <option key={height} value={height}>
+                      {height}p
+                    </option>
+                  ))}
                 </select>
               </label>
               <button type="button" onClick={toggleFullscreen}>
