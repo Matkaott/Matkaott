@@ -229,7 +229,8 @@ within seconds. Without callbacks it can take five minutes, or longer with more 
 about 600 videos. It cannot work if Bunny reports no hash for the original file.
 
 Both follow [Bunny's webhook format](https://bunny.net/docs/stream/webhooks) and are
-tested with a local stand-in. No callback from Bunny itself has been received yet.
+tested with a local stand-in. Real signed callbacks for one upload, from its start to
+ready, also passed a manual test. Real failure and deletion callbacks have not.
 
 ### Signed streaming
 
