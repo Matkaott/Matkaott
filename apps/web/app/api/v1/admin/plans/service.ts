@@ -1,10 +1,21 @@
 import "server-only";
 import { continuousFrom } from "./availability";
+import { apiError } from "../../errors";
 import { z } from "zod";
 import type { Prisma } from "@matka/database";
 
 export class PlanError extends Error {}
 export class StalePlanError extends PlanError {}
+
+// Only a PlanError is about what staff entered. Anything else is ours, so they can retry it.
+export function planFailure(error: unknown) {
+  if (!(error instanceof PlanError)) return apiError({ code: "UNAVAILABLE", retryAfterSeconds: 30 });
+  const stale = error instanceof StalePlanError;
+  return Response.json(
+    { error: { code: stale ? "STALE_VERSION" : "INVALID_REQUEST", message: error.message } },
+    { status: stale ? 409 : 400, headers: { "Cache-Control": "no-store" } },
+  );
+}
 type Db = Prisma.TransactionClient;
 type Database = typeof import("@matka/database")["db"];
 
@@ -55,7 +66,7 @@ function pricing(input: PlanInput) {
   const originalMinor =
     input.originalMinor ??
     (input.original === undefined ? undefined : Math.round(Number(input.original) * 100));
-  if (!originalMinor || !Number.isSafeInteger(originalMinor) || originalMinor <= 0)
+  if (!originalMinor || !Number.isSafeInteger(originalMinor) || originalMinor <= 0 || originalMinor > 2147483647)
     throw new PlanError("List price must be a positive integer in minor units");
   let discountBps =
     input.discountBps ??
@@ -97,6 +108,23 @@ async function currentVersion(db: Db, planId: string) {
     where: { planId },
     orderBy: { version: "desc" },
   });
+}
+
+// Makes room for a version that starts at the given time. A version still waiting to start is
+// dropped, and one on sale carries on until then, unless its own end comes first.
+async function handOver(tx: Db, planId: string, startsAt: Date) {
+  const now = new Date();
+  const offers = await tx.offer.findMany({
+    where: { planId, OR: [{ retiredAt: null }, { retiredAt: { gt: now } }] },
+    include: { planVersion: { select: { terms: true } } },
+  });
+  for (const { id, publishedAt, retiredAt, planVersion } of offers) {
+    if (!publishedAt) continue;
+    // An earlier schedule may have cut the offer short. Its version keeps the end staff chose.
+    const { retiredAt: chosen = retiredAt } = planVersion.terms as { retiredAt?: string | null };
+    const end = chosen && new Date(chosen) < startsAt ? new Date(chosen) : startsAt;
+    await tx.offer.update({ where: { id }, data: { retiredAt: publishedAt > now ? publishedAt : end } });
+  }
 }
 
 async function checkCoverage(tx: Db) {
@@ -242,13 +270,11 @@ export async function savePlan(db: Database, staffId: string, input: PlanInput) 
           originalMinor: values.originalMinor,
           discountBps: values.discountBps,
           billingMethods: input.billingMethods,
+          retiredAt: input.retiredAt?.toISOString() ?? null,
         },
       },
     });
-    await tx.offer.updateMany({
-      where: { planId: plan.id, OR: [{ retiredAt: null }, { retiredAt: { gt: publishedAt } }] },
-      data: { retiredAt: publishedAt },
-    });
+    await handOver(tx, plan.id, publishedAt);
     for (const method of input.billingMethods)
       await tx.offer.create({
         data: offerBody(input, values, plan.id, versionRow.id, method, publishedAt),

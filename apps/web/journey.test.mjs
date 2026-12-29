@@ -277,7 +277,15 @@ test("subscriber journey survives refresh, failure and retry, then clears expire
     const thirdButton = (label) => pages[2].getByRole("button", { name: label });
     await pages[2].getByText("Make room for").waitFor();
     assert.equal(await pages[2].getByRole("radio").count(), 2);
+    assert.equal(await pages[2].getByText("Last active ·").count(), 2);
     assert.ok(await thirdButton("Continue").isDisabled());
+    // Cancelling signs nobody out.
+    await thirdButton("Cancel").click();
+    await pages[2].getByLabel("Mobile number").waitFor();
+    assert.equal(await fixtureDb.deviceSession.count({ where: { accountId: account.id, revokedAt: null } }), 2);
+    await unlockOtpCooldown(phone);
+    await signIn(pages[2], phone);
+    await pages[2].getByText("Make room for").waitFor();
     await pages[2].getByRole("radio").first().check();
     await thirdButton("Continue").click();
     await pages[2].getByText("Pick a plan. Press play.").waitFor();

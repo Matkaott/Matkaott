@@ -1,9 +1,8 @@
 import "server-only";
-import { PlanError, StalePlanError } from "./service";
 import { z } from "zod";
 import { apiError } from "../../errors";
 import { authorize } from "../staff";
-import { adminPlans, planInput, reorderPlans, savePlan } from "./service";
+import { adminPlans, planFailure, planInput, reorderPlans, savePlan } from "./service";
 
 const invalid = () => apiError({ code: "INVALID_REQUEST" });
 const unavailable = () => apiError({ code: "UNAVAILABLE", retryAfterSeconds: 30 });
@@ -35,15 +34,7 @@ export async function POST(request: Request) {
     try {
       return Response.json(await reorderPlans(auth.db, auth.staffId, reorder.data.order));
     } catch (error) {
-      return Response.json(
-        {
-          error: {
-            code: "INVALID_REQUEST",
-            message: error instanceof PlanError ? error.message : "Invalid order",
-          },
-        },
-        { status: 400 },
-      );
+      return planFailure(error);
     }
   }
   const parsed = planInput.safeParse(raw);
@@ -53,15 +44,7 @@ export async function POST(request: Request) {
       status: 201,
     });
   } catch (error) {
-    return Response.json(
-      {
-        error: {
-          code: error instanceof StalePlanError ? "STALE_VERSION" : "INVALID_REQUEST",
-          message: error instanceof PlanError ? error.message : "Invalid plan",
-        },
-      },
-      { status: error instanceof StalePlanError ? 409 : 400 },
-    );
+    return planFailure(error);
   }
 }
 
@@ -74,14 +57,6 @@ export async function PATCH(request: Request) {
   try {
     return Response.json(await savePlan(auth.db, auth.staffId, parsed.data));
   } catch (error) {
-    return Response.json(
-      {
-        error: {
-          code: error instanceof StalePlanError ? "STALE_VERSION" : "INVALID_REQUEST",
-          message: error instanceof PlanError ? error.message : "Invalid plan",
-        },
-      },
-      { status: error instanceof StalePlanError ? 409 : 400 },
-    );
+    return planFailure(error);
   }
 }

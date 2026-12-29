@@ -1,9 +1,8 @@
 import "server-only";
-import { PlanError, StalePlanError } from "../service";
 import { z } from "zod";
 import { apiError } from "../../../errors";
 import { authorize } from "../../staff";
-import { setPlanState } from "../service";
+import { planFailure, setPlanState } from "../service";
 
 const invalid = () => apiError({ code: "INVALID_REQUEST" });
 
@@ -22,15 +21,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ planI
       await setPlanState(auth.db, auth.staffId, planId, parsed.data.archived, parsed.data.version),
     );
   } catch (error) {
-    return Response.json(
-      {
-        error: {
-          code: error instanceof StalePlanError ? "STALE_VERSION" : "INVALID_REQUEST",
-          message: error instanceof PlanError ? error.message : "Invalid state",
-        },
-      },
-      { status: error instanceof StalePlanError ? 409 : 400 },
-    );
+    return planFailure(error);
   }
 }
 
@@ -42,14 +33,6 @@ export async function DELETE(request: Request, context: { params: Promise<{ plan
   try {
     return Response.json(await setPlanState(auth.db, auth.staffId, planId, true));
   } catch (error) {
-    return Response.json(
-      {
-        error: {
-          code: "INVALID_REQUEST",
-          message: error instanceof PlanError ? error.message : "Invalid state",
-        },
-      },
-      { status: 400 },
-    );
+    return planFailure(error);
   }
 }

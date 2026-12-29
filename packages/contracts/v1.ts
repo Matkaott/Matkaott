@@ -25,7 +25,9 @@ export const admissionResponse = z.union([
   z.strictObject({ next: z.enum(["plans", "home"]) }),
   z.strictObject({
     next: z.literal("replace"),
-    devices: z.array(z.strictObject({ id: z.uuid(), label: z.string(), signedInAt: z.iso.datetime() })),
+    devices: z.array(z.strictObject({
+      id: z.uuid(), label: z.string(), signedInAt: z.iso.datetime(), lastSeenAt: z.iso.datetime(), streaming: z.boolean(),
+    })),
   }),
 ]);
 

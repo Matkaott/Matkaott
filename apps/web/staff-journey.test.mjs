@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 import { fixtureDb as db } from "../../packages/database/fixtures.mjs";
 import { staffSession, webServer } from "./test-server.mjs";
 
-test("homepage row editing and viewer navigation", { timeout: 90000 }, async (t) => {
+test("staff screens and viewer navigation", { timeout: 120000 }, async (t) => {
   const base = await webServer(t);
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -59,6 +59,104 @@ test("homepage row editing and viewer navigation", { timeout: 90000 }, async (t)
     await rows.nth(1).getByText("Hidden").waitFor();
     // Content editors save drafts but cannot publish them.
     assert.equal(await button("Publish saved revision").count(), 0);
+  });
+
+  await t.test("a manager creates, schedules, badges, moves, archives and restores plans", async () => {
+    const page = await staff("super_admin");
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const [first, second] = ["First", "Second"].map((label) => `${label} ${randomUUID().slice(0, 8)}`);
+    const row = (name) => page.getByRole("row").filter({ hasText: name });
+    const saved = async (name) => db.planVersion.findFirstOrThrow({
+      where: { name }, orderBy: { version: "desc" }, include: { offers: { orderBy: { billingMethod: "asc" } }, plan: true },
+    });
+    await page.goto(`${base}/admin/plans`);
+    t.after(() => db.plan.updateMany({ where: { versions: { some: { name: { in: [first, second] } } } }, data: { archivedAt: new Date() } }));
+
+    for (const name of [first, second]) {
+      await button("New plan").click();
+      await page.getByLabel("Plan name").fill(name);
+      await page.getByLabel("List price (₹)").fill("99.99");
+      await page.getByLabel("Discount (%)").fill("12.5");
+      await page.getByText("Selling price: ₹87.49").waitFor();
+      await page.getByRole("checkbox", { name: "Auto-renew" }).check();
+      await page.getByRole("checkbox", { name: "Hot Plan" }).check();
+      if (name === second) await page.getByText(`move the Hot Plan badge from ${first}`).waitFor();
+      await button("Save plan").click();
+      await row(name).getByText("Hot Plan").waitFor();
+      const { offers } = await saved(name);
+      assert.deepEqual(offers.map((o) => [o.billingMethod, o.amountMinor]), [["PREPAID", 8749], ["RECURRING", 8749]]);
+    }
+    assert.equal(await page.getByRole("table").getByText("Hot Plan", { exact: true }).count(), 1);
+
+    // Cancelling the editor changes nothing. Dates are entered in India time.
+    await row(second).getByRole("button", { name: "Edit" }).click();
+    await page.getByLabel("Plan name").fill("Discarded");
+    await button("Cancel").click();
+    assert.equal((await saved(second)).version, 1);
+    await row(second).getByRole("button", { name: "Edit" }).click();
+    await page.getByLabel(/^Starts/).fill("2099-01-01T10:00");
+    await button("Save plan").click();
+    await row(second).getByText(/1 Jan 2099/).waitFor();
+    assert.equal((await saved(second)).offers[0].publishedAt.toISOString(), "2099-01-01T04:30:00.000Z");
+
+    await button(`Move ${second} up`).click();
+    await page.getByText("Display order updated").first().waitFor();
+    const position = async (name) => (await saved(name)).plan.displayOrder;
+    assert.ok(await position(second) < await position(first));
+
+    await row(second).getByRole("button", { name: "Archive" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    assert.equal((await saved(second)).plan.archivedAt, null);
+    await row(second).getByRole("button", { name: "Archive" }).click();
+    await button("Archive plan").click();
+    await row(second).getByRole("button", { name: "Restore" }).click();
+    await row(second).getByRole("button", { name: "Archive" }).waitFor();
+    assert.equal((await saved(second)).plan.archivedAt, null);
+  });
+
+  await t.test("support sees masked accounts and only the actions they may use", async () => {
+    const name = `Caller ${randomUUID().slice(0, 8)}`;
+    const phone = `+91${randomInt(6000000000, 6999999999)}`;
+    const account = await db.account.create({ data: {
+      phone, supportName: name,
+      sessions: { create: {
+        tokenDigest: randomUUID(), deviceLabel: "Chrome · Android", expiresAt: new Date(Date.now() + 3600000),
+      } },
+    } });
+    const find = async (page) => {
+      await page.goto(`${base}/admin/subscribers`);
+      await page.getByRole("searchbox").fill(name);
+      await page.getByRole("button", { name: "Search", exact: true }).click();
+      await page.getByRole("row").filter({ hasText: name }).getByRole("button", { name: "Details" }).click();
+      await page.getByLabel("Reason for action").waitFor();
+      assert.ok(!(await page.content()).includes(phone.slice(3)));
+    };
+    const support = await staff("support");
+    await find(support);
+    await support.getByRole("button", { name: "End session" }).waitFor();
+    for (const hidden of ["Suspend", "Save name", "Grant complimentary access"])
+      assert.equal(await support.getByRole("button", { name: hidden }).count(), 0);
+
+    const admin = await staff("super_admin");
+    const act = async (action, confirm) => {
+      await admin.getByLabel("Reason for action").fill("Browser check");
+      await admin.getByRole("button", { name: action, exact: true }).click();
+      await admin.getByRole("button", { name: confirm ? "Confirm" : "Cancel", exact: true }).click();
+    };
+    await find(admin);
+    await admin.getByRole("button", { name: "Suspend", exact: true }).click();
+    assert.equal(await admin.getByRole("button", { name: "Confirm", exact: true }).count(), 0, "a reason comes first");
+    await act("Suspend", false);
+    assert.equal((await db.account.findUniqueOrThrow({ where: { id: account.id } })).suspendedAt, null);
+    await admin.getByLabel("Days to add").fill("10");
+    await act("Grant complimentary access", true);
+    await admin.getByRole("row").filter({ hasText: name }).getByText("Complimentary").waitFor();
+    assert.equal(await db.accessGrant.count({ where: { accountId: account.id, reason: "MANUAL" } }), 1);
+    await find(admin);
+    await admin.getByRole("button", { name: "Extend access" }).waitFor();
+    await act("Suspend", true);
+    await admin.getByRole("row").filter({ hasText: name }).getByText("Suspended").waitFor();
+    assert.equal(await db.deviceSession.count({ where: { accountId: account.id, revokedAt: null } }), 0);
   });
 
   await t.test("viewer navigation is a header on desktop and a bottom bar on a phone", async () => {

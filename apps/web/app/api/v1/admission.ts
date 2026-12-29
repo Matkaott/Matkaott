@@ -21,7 +21,8 @@ async function issue(tx: Prisma.TransactionClient, accountId: string, now: Date,
   const agent = request.headers.get("user-agent") ?? "";
   const browser = /Edg\//.test(agent) ? "Edge" : /Firefox/.test(agent) ? "Firefox" :
     /Chrome/.test(agent) ? "Chrome" : /Safari/.test(agent) ? "Safari" : "Web browser";
-  const platform = /Android|iPhone|iPad|Windows|Macintosh|Linux/.exec(agent)?.[0];
+  // Android browsers also say Linux, and say it first.
+  const platform = (/Android/.exec(agent) ?? /iPhone|iPad|Windows|Macintosh|Linux/.exec(agent))?.[0];
   await tx.deviceSession.create({ data: {
     accountId, tokenDigest: token.digest, deviceLabel: platform ? `${browser} · ${platform}` : browser,
     expiresAt: new Date(now.getTime() + sessionSeconds * 1000),
@@ -62,7 +63,10 @@ export async function verify(request: Request, id: string, code: string) {
     const current = cookieDigest(request, sessionCookie);
     const devices = await tx.deviceSession.findMany({
       where: { accountId, revokedAt: null, expiresAt: { gt: now } },
-      select: { id: true, deviceLabel: true, createdAt: true, tokenDigest: true }, orderBy: { createdAt: "asc" },
+      select: {
+        id: true, deviceLabel: true, createdAt: true, lastSeenAt: true, tokenDigest: true,
+        leases: { where: { expiresAt: { gt: now } }, select: { sessionId: true } },
+      }, orderBy: { createdAt: "asc" },
     });
     const returning = devices.find(device => device.tokenDigest === current);
     const replacement = devices.length >= 2 && !returning ? newToken() : null;
@@ -80,6 +84,7 @@ export async function verify(request: Request, id: string, code: string) {
       next: "replace",
       devices: devices.map(device => ({
         id: device.id, label: device.deviceLabel, signedInAt: device.createdAt.toISOString(),
+        lastSeenAt: (device.lastSeenAt ?? device.createdAt).toISOString(), streaming: device.leases.length > 0,
       })),
     });
     response.cookies.set(replacementCookie, replacement.value, { ...flags, maxAge: replacementSeconds });

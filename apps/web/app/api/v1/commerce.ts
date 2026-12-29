@@ -130,7 +130,8 @@ export async function listPlans(request: Request) {
     const offers = await db.offer.findMany({
       where: active(now),
       include: { planVersion: true },
-      orderBy: [{ plan: { displayOrder: "asc" } }, { planId: "asc" }, { billingMethod: "asc" }, { createdAt: "desc" }, { id: "asc" }],
+      // The same order staff see, including plans that share a position.
+      orderBy: [{ plan: { displayOrder: "asc" } }, { plan: { createdAt: "asc" } }, { planId: "asc" }, { billingMethod: "asc" }, { createdAt: "desc" }, { id: "asc" }],
       skip: offset, take: limit + 1,
     });
     const items = offers.slice(0, limit).map(offer => ({

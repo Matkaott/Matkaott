@@ -34,8 +34,25 @@ const permission = {
   extend: "extend",
 };
 const denied = () => apiError({ code: "FORBIDDEN" });
+const unavailable = () => apiError({ code: "UNAVAILABLE", retryAfterSeconds: 30 });
 
 export async function GET(request: Request) {
+  try {
+    return await search(request);
+  } catch {
+    return unavailable();
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    return await update(request);
+  } catch {
+    return unavailable();
+  }
+}
+
+async function search(request: Request) {
   const auth = await authorize(request, "subscriber.read", "subscriber.search");
   if (auth instanceof Response) return auth;
   const params = new URL(request.url).searchParams;
@@ -104,7 +121,7 @@ export async function GET(request: Request) {
   return Response.json({ items }, { headers: { "Cache-Control": "no-store" } });
 }
 
-export async function POST(request: Request) {
+async function update(request: Request) {
   const parsed = change.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return apiError({ code: "INVALID_REQUEST" });
   const input = parsed.data;

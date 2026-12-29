@@ -8,7 +8,7 @@ import { catalogue } from "./sample-catalogue";
 import { featuredTrailerResponse, homeResponse, type FeaturedTrailer, type HomeResponse } from "@matka/contracts/v1";
 
 type Stage = "login" | "otp" | "replace" | "plans" | "checkout" | "pending" | "failed" | "receipt" | "home";
-type Device = { id: string; label: string; signedInAt: string; lastSeenAt?: string; current?: boolean };
+type Device = { id: string; label: string; signedInAt: string; lastSeenAt?: string; streaming?: boolean; current?: boolean };
 type Session = {
   next: "home" | "plans";
   devices: Device[];
@@ -779,11 +779,14 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
                     <span>
                       <strong>{device.label}</strong>
                       <small>
-                        Signed in{" "}
-                        {new Date(device.signedInAt).toLocaleDateString("en-IN", {
-                          day: "numeric",
-                          month: "short",
-                        })}
+                        {device.streaming
+                          ? "Playing now"
+                          : `Last active · ${new Date(device.lastSeenAt ?? device.signedInAt).toLocaleString("en-IN", {
+                              day: "numeric",
+                              month: "short",
+                              hour: "numeric",
+                              minute: "2-digit",
+                            })}`}
                       </small>
                     </span>
                     {removeId === device.id && (
