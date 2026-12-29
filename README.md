@@ -120,6 +120,8 @@ The web tests use the migration role only to prepare and inspect fixtures.
 The application runs as matka_app. Never supply the migration URL to a deployed
 web or worker process. Test records remain until the database is discarded.
 
+To back up, restore or rehearse recovery, follow [Backup and recovery](.docs/recovery.md).
+
 ## API v1
 
 ### Simulated playback and encoding

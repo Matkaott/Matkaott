@@ -11,8 +11,9 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "migrate": "prisma migrate deploy",
-    "test": "node --test connection.test.mjs",
-    "test:db": "node --test database.test.mjs catalogue.test.mjs home.test.mjs"
+    "test": "node --test connection.test.mjs backup.test.mjs",
+    "test:db": "node --test database.test.mjs catalogue.test.mjs home.test.mjs",
+    "test:restore": "node --test restore.test.mjs"
   },
   "dependencies": {
     "@matka/contracts": "workspace:*",

@@ -30,6 +30,7 @@ test-results/
 *.p12
 *.jks
 *.keystore
+*.matkabackup
 
 # Local editor and operating system files
 .DS_Store
