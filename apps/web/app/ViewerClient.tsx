@@ -1040,7 +1040,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
           <h2>{failed ? "Your order needs another try." : "We’re confirming your payment."}</h2>
           <p>
             {failed
-              ? "Nothing was added to your account. You can retry safely without being charged for this attempt."
+              ? "Nothing was added to your account. You can try again now. If this payment is confirmed later, its days are added too."
               : "Keep this page open or come back later. We’ll never create a second order from a refresh."}
           </p>
           {order && (

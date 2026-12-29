@@ -283,7 +283,10 @@ export async function simulatedPaymentNotification(request: Request) {
           attempt.amountMinor !== amountMinor || attempt.currency !== currency) return invalid();
 
       const target = success ? "PAID" : "FAILED";
-      if (order.status !== "PENDING" && order.status !== target) return invalid();
+      // Messages can arrive out of order. Money that was taken outranks an earlier failure, but a
+      // failure never undoes a payment.
+      const overtaken = order.status === "FAILED" && success;
+      if (order.status !== "PENDING" && order.status !== target && !overtaken) return invalid();
       const saved = await tx.providerEvent.createMany({
         data: [{ provider, eventId, orderId, paymentAttemptId: attemptId, payload: event, processedAt: now }],
         skipDuplicates: true,
@@ -304,7 +307,10 @@ export async function simulatedPaymentNotification(request: Request) {
         await tx.accessGrant.create({ data: {
           accountId, orderId, startsAt, endsAt, reason: "PURCHASE", sourceKey: `order:${orderId}`,
         } });
-        if (order.billingMethod === "RECURRING") {
+        // A viewer who tried again after a failure may have paid twice. Both periods count, but
+        // only one of them renews.
+        const renewing = await tx.subscription.findFirst({ where: { accountId, status: "ACTIVE" }, select: { id: true } });
+        if (order.billingMethod === "RECURRING" && !renewing) {
           await tx.subscription.create({ data: {
             accountId, orderId, planVersionId: order.offer.planVersionId,
             acceptedTerms: order.acceptedTerms as Prisma.InputJsonObject,

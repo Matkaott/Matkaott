@@ -196,17 +196,96 @@ test("simultaneous purchases reserve once and never add access twice", async (t)
     assert.equal(grants.flat().length, 1);
   });
 
-  await t.test("contradictory payment messages settle one way", async () => {
+  await t.test("contradictory payment messages always settle as paid", async () => {
     const person = await viewer();
     const order = await place(person, month);
-    const results = await together(
+    const [paid, failed] = await together(
       person.id,
       [true, false].map((success) => () => notify(event(order, { success }))),
     );
-    assert.deepEqual(statuses(results), [200, 400]);
+    assert.equal(paid.status, 200);
+    // A failure that comes second is refused. One that comes first is overtaken by the payment.
+    assert.ok([200, 400].includes(failed.status));
     const { status } = await db.order.findUniqueOrThrow({ where: { id: order.orderId } });
-    assert.equal(status, results[0].ok ? "PAID" : "FAILED");
-    assert.equal((await person.grants()).length, results[0].ok ? 1 : 0);
+    assert.equal(status, "PAID");
+    assert.equal((await person.grants()).length, 1);
+  });
+
+  const settle = async (order, change) => {
+    const response = await notify(event(order, change));
+    return { code: response.status, ...await response.json() };
+  };
+  const subscriptions = (person) => db.subscription.findMany({ where: { accountId: person.id } });
+
+  await t.test("a payment confirmed after a failure still gives access, once", async () => {
+    for (const offerId of [month, recurring]) {
+      const person = await viewer(5);
+      // Auto-renew cannot be bought while time is left, so let that viewer start with none.
+      if (offerId === recurring) await db.accessGrant.update({ where: { id: person.grant.id }, data: { endsAt: new Date() } });
+      const order = await place(person, offerId);
+      const failure = event(order, { success: false });
+      assert.equal((await (await notify(failure)).json()).status, "FAILED");
+      assert.equal((await person.grants()).length, 1);
+
+      // Neither the failed message changed to say paid, nor another amount, may settle it.
+      assert.equal((await notify({ ...failure, success: true })).status, 400);
+      assert.equal((await settle(order, { amountMinor: 1 })).code, 400);
+      assert.equal((await person.grants()).length, 1);
+
+      const success = event(order);
+      const results = await together(person.id, [success, success, event(order)].map((data) => () => notify(data)));
+      assert.deepEqual(statuses(results), [200, 200, 200]);
+      const grants = await person.grants();
+      assert.equal(grants.length, 2);
+      assert.equal(grants[1].endsAt - grants[1].startsAt, 30 * day);
+      if (offerId === month) assert.equal(grants[1].startsAt.getTime(), person.grant.endsAt.getTime());
+      const saved = await db.order.findUniqueOrThrow({ where: { id: order.orderId }, include: { paymentAttempts: true } });
+      assert.equal(saved.status, "PAID");
+      assert.ok(saved.paidAt);
+      assert.deepEqual(saved.paymentAttempts.map((attempt) => attempt.status), ["SUCCEEDED"]);
+      assert.equal(await db.job.count({ where: { topic: "receipt", key: `order:${order.orderId}` } }), 1);
+      assert.equal((await subscriptions(person)).length, offerId === recurring ? 1 : 0);
+
+      // The old failure arriving again takes nothing away.
+      assert.equal((await notify(failure)).status, 400);
+      assert.equal((await person.grants()).length, 2);
+      assert.equal((await db.order.findUniqueOrThrow({ where: { id: order.orderId } })).status, "PAID");
+    }
+  });
+
+  await t.test("a late payment counts even if the viewer has bought again since", async () => {
+    // Paid twice, so both packs are honoured even past the cap.
+    const person = await viewer();
+    const first = await place(person, month);
+    await settle(first, { success: false });
+    const second = await place(person, month);
+    assert.equal((await settle(second)).status, "PAID");
+    assert.equal((await settle(first)).status, "PAID");
+    const [one, two] = await person.grants();
+    assert.equal(two.startsAt.getTime(), one.endsAt.getTime());
+    assert.equal(two.endsAt - one.startsAt, 60 * day);
+
+    // An order still waiting for payment is left alone and can still be paid.
+    const waiting = await viewer();
+    const early = await place(waiting, week);
+    await settle(early, { success: false });
+    const later = await place(waiting, week);
+    assert.equal((await settle(early)).status, "PAID");
+    assert.equal((await db.order.findUniqueOrThrow({ where: { id: later.orderId } })).status, "PENDING");
+    assert.equal((await settle(later)).status, "PAID");
+    assert.equal((await waiting.grants()).length, 2);
+  });
+
+  await t.test("two paid auto-renew orders add both periods but renew only once", async () => {
+    for (const lateFirst of [true, false]) {
+      const person = await viewer();
+      const first = await place(person, recurring);
+      await settle(first, { success: false });
+      const second = await place(person, recurring);
+      for (const order of lateFirst ? [first, second] : [second, first]) assert.equal((await settle(order)).status, "PAID");
+      assert.equal((await person.grants()).length, 2);
+      assert.equal((await subscriptions(person)).filter(({ status }) => status === "ACTIVE").length, 1);
+    }
   });
 
   await t.test("a purchase and a staff extension at once cannot both use the same days", async () => {

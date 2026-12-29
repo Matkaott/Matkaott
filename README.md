@@ -361,7 +361,8 @@ are approved for live use by this configuration.
    server and test sender only. Send it in X-Test-Payment-Secret to
    `POST /api/v1/payments/simulated/notify` with JSON fields orderId, attemptId,
    eventId, amountMinor, currency and success. The browser never receives
-   this secret. Repeated success events cannot add paid time twice.
+   this secret. Repeated success events cannot add paid time twice. A success that
+   arrives after a failure for the same order still counts. A later failure is refused.
 
 The simulator records initial recurring subscriptions. It performs no real
 charges, mandate changes or renewals. The receipt job stays queued.
