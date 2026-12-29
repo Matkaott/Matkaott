@@ -329,7 +329,8 @@ test("viewer and staff screens work by keyboard, at small sizes and with little 
     await page.getByRole("link", { name: "Library" }).focus();
     await page.keyboard.press("Enter");
     await page.getByRole("heading", { name: "Content library" }).waitFor();
-    assert.equal(await page.evaluate(() => document.activeElement.id), "content");
+    // Focus follows one render after the heading appears.
+    await page.waitForFunction(() => document.activeElement.id === "content", null, { timeout: 2000 });
     await page.context().close();
   });
 
