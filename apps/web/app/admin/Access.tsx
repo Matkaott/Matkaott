@@ -1,7 +1,9 @@
 "use client";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
+import { focusOnMount } from "../focus";
 import { admin } from "./client";
-import { Icon, PageHeader } from "./ui/kit";
+import { Icon, PageHeader, Tabs, tabPanel } from "./ui/kit";
 import { usePanel } from "./ui/Shell";
 
 type Permission = { id: string; key: string };
@@ -118,7 +120,8 @@ export default function Access() {
         reason: form.get("reason"),
       });
       await load();
-      select("");
+      flushSync(() => select(""));
+      document.getElementById(`open-${id}`)?.focus();
       say("");
       notify("Access updated.");
     } catch (err) {
@@ -136,25 +139,20 @@ export default function Access() {
           </button>
         )}
       </PageHeader>
-      <div className="tabs" role="tablist">
-        {(["staff", "roles"] as const).map((key) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={view === key}
-            onClick={() => {
-              show(key);
-              select("");
-              say("");
-            }}
-          >
-            {key === "staff" ? "Staff" : "Roles"}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        tabs={[
+          { key: "staff", label: "Staff" },
+          { key: "roles", label: "Roles" },
+        ]}
+        active={view}
+        onSelect={(key) => {
+          show(key as typeof view);
+          select("");
+          say("");
+        }}
+      />
       {msg && <p role="alert">{msg}</p>}
-      <div className="editor">
+      <div className="editor" {...tabPanel(view)}>
         <div className="stack">
           {view === "staff" && (
             <input
@@ -172,7 +170,9 @@ export default function Access() {
                   <th>{view === "staff" ? "Name" : "Role"}</th>
                   <th>{view === "staff" ? "Roles" : "Permissions"}</th>
                   {view === "staff" && <th className="optional">Active sessions</th>}
-                  <th />
+                  <th>
+                    <span className="spoken">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -195,6 +195,7 @@ export default function Access() {
                           <td className="num">
                             <button
                               type="button"
+                              id={`open-${p.id}`}
                               aria-label={`Open ${p.displayName}`}
                               onClick={() => select(p.id)}
                             >
@@ -210,7 +211,12 @@ export default function Access() {
                         </td>
                         <td>{r.permissions.length}</td>
                         <td className="num">
-                          <button type="button" aria-label={`Open ${r.name}`} onClick={() => select(r.id)}>
+                          <button
+                            type="button"
+                            id={`open-${r.id}`}
+                            aria-label={`Open ${r.name}`}
+                            onClick={() => select(r.id)}
+                          >
                             Open
                           </button>
                         </td>
@@ -227,7 +233,10 @@ export default function Access() {
             </p>
           ) : (
             <form className="panel" key={`${view}:${id}`} onSubmit={save}>
-              <h2>{person?.displayName ?? role?.name ?? "New role"}</h2>
+              {/* On a phone this sits below the whole list, so opening someone goes to it. */}
+              <h2 ref={focusOnMount} tabIndex={-1}>
+                {person?.displayName ?? role?.name ?? "New role"}
+              </h2>
               {person ? (
                 <>
                   <fieldset className="stack">

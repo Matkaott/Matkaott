@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { focusOnMount } from "../../focus";
 import { Icon, type IconName, Modal } from "./kit";
 import "./admin.css";
 
@@ -154,6 +155,7 @@ function SignIn({ ready, onSignedIn }: { ready: boolean; onSignedIn: () => Promi
             <label key="code">
               Authenticator code
               <input
+                ref={focusOnMount}
                 name="code"
                 inputMode="numeric"
                 pattern="[0-9]{6}"
@@ -202,6 +204,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   const [message, setMessage] = useState("");
   const [question, setQuestion] = useState<(Question & { done: (yes: boolean) => void }) | null>(null);
   const [menu, setMenu] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const dirty = useRef(false);
   const path = usePathname();
   const router = useRouter();
@@ -220,6 +223,27 @@ export default function Shell({ children }: { children: ReactNode }) {
   }, [load]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Navigation closes the phone menu.
   useEffect(() => setMenu(false), [path]);
+  // The open phone menu holds the keyboard. Closing it returns to the menu button, or goes on to
+  // the page that was chosen.
+  useEffect(() => {
+    if (!menu) return;
+    const from = location.pathname;
+    const wide = window.matchMedia("(min-width: 821px)");
+    const close = () => setMenu(false);
+    // Leaving unsaved work asks first, and answering that must not also close the menu.
+    const covered = () => !!document.querySelector("dialog[open]");
+    const key = (event: KeyboardEvent) => event.key === "Escape" && !covered() && close();
+    const press = (event: PointerEvent) => !(event.target as Element).closest(".side") && !covered() && close();
+    document.addEventListener("keydown", key);
+    document.addEventListener("pointerdown", press);
+    wide.addEventListener("change", close);
+    return () => {
+      document.removeEventListener("keydown", key);
+      document.removeEventListener("pointerdown", press);
+      wide.removeEventListener("change", close);
+      (location.pathname === from ? menuButton.current : document.getElementById("content"))?.focus();
+    };
+  }, [menu]);
   useEffect(() => {
     if (!message) return;
     const timer = window.setTimeout(() => setMessage(""), 8000);
@@ -296,7 +320,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   return (
     <PanelContext.Provider value={{ staff, can, notify: setMessage, ask, guard }}>
       <div className={`admin-shell signed-in ${staff.theme}`}>
-        <button type="button" className="skip" onClick={() => document.getElementById("content")?.focus()}>
+        <button type="button" className="skip" inert={menu} onClick={() => document.getElementById("content")?.focus()}>
           Skip to content
         </button>
         <aside className={menu ? "side open" : "side"}>
@@ -304,6 +328,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             <i>M</i> Matka OTT
             {menu && (
               <button
+                ref={focusOnMount}
                 type="button"
                 className="quiet icon push"
                 aria-label="Close menu"
@@ -336,9 +361,10 @@ export default function Shell({ children }: { children: ReactNode }) {
             ))}
           </nav>
         </aside>
-        <div className="desk">
+        <div className="desk" inert={menu}>
           <header className="topbar">
             <button
+              ref={menuButton}
               type="button"
               className="quiet icon menu-button"
               aria-label="Open menu"

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Icon, india, Modal, rupees as money, PageHeader, Status } from "./ui/kit";
+import { Icon, india, Modal, MoveButtons, rupees as money, PageHeader, Status } from "./ui/kit";
 import { usePanel } from "./ui/Shell";
 
 type Offer = {
@@ -149,7 +149,9 @@ export default function Plans() {
               <th className="optional">Validity and billing</th>
               <th className="num">Price</th>
               <th className="optional">Status</th>
-              <th />
+              <th>
+                <span className="spoken">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -214,24 +216,13 @@ function PlanRow({
       <td>
         {!plan.archived && (
           <div className="row" style={{ flexWrap: "nowrap", gap: 2 }}>
-            <button
-              type="button"
-              className="quiet icon"
-              aria-label={`Move ${plan.name} up`}
-              disabled={!index}
-              onClick={() => void move(index, -1)}
-            >
-              <Icon name="up" />
-            </button>
-            <button
-              type="button"
-              className="quiet icon"
-              aria-label={`Move ${plan.name} down`}
-              disabled={index === active - 1}
-              onClick={() => void move(index, 1)}
-            >
-              <Icon name="down" />
-            </button>
+            <MoveButtons
+              up={`Move ${plan.name} up`}
+              down={`Move ${plan.name} down`}
+              first={!index}
+              last={index === active - 1}
+              onMove={(step) => void move(index, step)}
+            />
           </div>
         )}
       </td>

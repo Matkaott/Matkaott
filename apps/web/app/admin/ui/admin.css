@@ -10,6 +10,7 @@ body:has(.admin-shell) {
   --muted: #5a6270;
   --line: #dfe2e7;
   --strong-line: #c5cad2;
+  --field-line: #7f8794;
   --accent: #f5a524;
   --accent-ink: #1d1402;
   --accent-soft: #fdf0d5;
@@ -43,6 +44,7 @@ body:has(.admin-shell) {
   --muted: #9da5b3;
   --line: #2b303a;
   --strong-line: #3d4450;
+  --field-line: #737c8c;
   --accent-soft: #3a2c0e;
   --accent-text: #ffc557;
   --good: #6fd3a0;
@@ -80,8 +82,21 @@ body:has(.admin-shell) {
   color: inherit;
 }
 .admin-shell :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
   outline-offset: 2px;
+}
+/* These take focus to say where the reader is. They are not controls, so they show no ring. */
+.admin-shell :is(h2, dialog, .page):focus {
+  outline: none;
+}
+/* Read by screen readers, not shown. */
+.admin-shell .spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .admin-shell [hidden] {
   display: none !important;
@@ -101,6 +116,7 @@ body:has(.admin-shell) {
 .admin-shell :where(input:not([type="checkbox"], [type="radio"]), select, textarea) {
   width: 100%;
   min-width: 0;
+  border-color: var(--field-line);
 }
 .admin-shell textarea {
   resize: vertical;
@@ -161,6 +177,7 @@ body:has(.admin-shell) {
   display: flex;
   align-items: center;
   gap: 9px;
+  min-height: 24px;
   font-weight: 500;
 }
 .admin-shell :where(small) {
@@ -472,8 +489,11 @@ body:has(.admin-shell) {
   color: var(--surface);
   box-shadow: var(--shadow);
 }
+/* Empty but present, so screen readers know the region before its first message. */
 .admin-shell .toast:empty {
-  display: none;
+  padding: 0;
+  background: none;
+  box-shadow: none;
 }
 
 /* Dialogs and side panels */
@@ -641,6 +661,13 @@ body:has(.admin-shell) {
   background: var(--bg);
   border-bottom: 1px solid var(--line);
   padding: 10px 0;
+}
+/* The bar at the top must not cover what the keyboard reaches. Set on the page rather than each
+   field, because a date field scrolls to its own inner parts. */
+@media (min-width: 821px) {
+  html:has(.admin-shell .savebar) {
+    scroll-padding-top: 110px;
+  }
 }
 .admin-shell .home-grid.with-preview {
   display: grid;

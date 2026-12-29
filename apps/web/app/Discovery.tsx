@@ -20,6 +20,7 @@ import {
 import s from "./Discovery.module.css";
 import DemoPlayer, { type Episode, type Series } from "./DemoPlayer";
 import Trailer from "./Trailer";
+import { useKeepFocus } from "./focus";
 import { useTitleDetail } from "./useTitleDetail";
 import { useTitleSearch } from "./useTitleSearch";
 import { useViewerLists } from "./useViewerLists";
@@ -124,7 +125,17 @@ function Resume({ title, item, kind, actions }: { title: Title; item: ContinueWa
           {episode.name ? ` · ${episode.name}` : ""}
         </small>
       )}
-      <button type="button" aria-label={`Remove ${title.name} from Continue watching`} onClick={() => actions.hide(item.titleId)}>
+      <button
+        type="button"
+        aria-label={`Remove ${title.name} from Continue watching`}
+        onClick={({ currentTarget }) => {
+          // This card is about to go, so focus moves to its neighbour, or back to the menu.
+          const card = currentTarget.parentElement;
+          const neighbour = (card?.nextElementSibling ?? card?.previousElementSibling)?.querySelector("button");
+          (neighbour ?? document.querySelector<HTMLElement>('nav [aria-current="page"]'))?.focus();
+          actions.hide(item.titleId);
+        }}
+      >
         Remove
       </button>
     </div>
@@ -236,6 +247,7 @@ function Details({ title, actions, notice, close, live }: DetailsProps) {
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
+  useKeepFocus(dialog);
   const seasons = detail?.seasons ?? [];
   const shownSeason = seasons.find((item) => item.number === season) ?? seasons[0];
   const minutes = detail?.feature?.minutes;
@@ -253,6 +265,7 @@ function Details({ title, actions, notice, close, live }: DetailsProps) {
     <dialog
       className={s.detail}
       ref={dialog}
+      tabIndex={-1}
       aria-labelledby="sample-title"
       // The player inside is a dialog too, and its close event reaches here.
       onClose={(event) => event.target === event.currentTarget && close()}
@@ -313,7 +326,7 @@ function Details({ title, actions, notice, close, live }: DetailsProps) {
       </div>
       {/* Starting the programme removes the trailer, so the two never play together. */}
       {detail?.trailer && !watching && <Trailer key={detail.id} titleId={detail.id} />}
-      {notice && <p role="status">{notice}</p>}
+      <div role="status">{notice && <p>{notice}</p>}</div>
       {(detail?.cast ?? title.cast).length > 0 && (
         <div className={s.actions}>
           <span className={s.label}>Cast</span>
@@ -522,11 +535,7 @@ export default function Discovery({
         </nav>
         <small>Preview</small>
       </header>
-      {lists.notice && !title && (
-        <p role="status" className={s.shelf}>
-          {lists.notice}
-        </p>
-      )}
+      <div role="status">{lists.notice && !title && <p className={s.shelf}>{lists.notice}</p>}</div>
       {page === "Account" ? (
         account
       ) : page === "Home" ? (

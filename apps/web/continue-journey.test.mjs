@@ -100,6 +100,8 @@ test("My List and Continue watching follow a subscriber between devices", { time
   // Hiding removes the title from the row on both devices, and keeps it in My List.
   await row(laptop).getByRole("button", { name: "Remove Between Horizons from Continue watching" }).click();
   await row(laptop).waitFor({ state: "detached" });
+  // Its only card is gone, so the keyboard goes back to the menu.
+  assert.equal(await laptop.evaluate(() => document.activeElement.innerText), "Home");
   await until(async () => (await db.continueWatchingDismissal.count({ where: { profileId: account.id } })) === 1);
   await phone.reload();
   await phone.getByRole("heading", { name: "Picks" }).waitFor();

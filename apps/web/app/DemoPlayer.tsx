@@ -2,6 +2,7 @@
 import { streamResponse } from "@matka/contracts/v1";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import s from "./DemoPlayer.module.css";
+import { useKeepFocus } from "./focus";
 import { attachStream, type Stream } from "./stream";
 
 export type Episode = { assetId: string; number: number; name: string; seconds: number };
@@ -79,6 +80,7 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
   const resumePlaying = useRef(true);
   const selectedQuality = useRef(quality);
   const timer = useRef(0);
+  useKeepFocus(dialog);
 
   useEffect(() => {
     if (title) return;
@@ -394,6 +396,7 @@ export default function DemoPlayer({ title, first, onClose, onStopped }: Props =
   const player = (
     <dialog
       ref={dialog}
+      tabIndex={-1}
       aria-label={series.name}
       className={s.player}
       onCancel={(event) => {

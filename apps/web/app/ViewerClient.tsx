@@ -1,13 +1,28 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import "./viewer.css";
 import Discovery from "./Discovery";
 import Trailer from "./Trailer";
+import { focusOnMount } from "./focus";
 import { catalogue } from "./sample-catalogue";
 import { featuredTrailerResponse, homeResponse, type FeaturedTrailer, type HomeResponse } from "@matka/contracts/v1";
 
 type Stage = "login" | "otp" | "replace" | "plans" | "checkout" | "pending" | "failed" | "receipt" | "home";
+const stageTitles: Record<Stage, string> = {
+  login: "Sign in",
+  otp: "Enter your code",
+  replace: "Choose a device to sign out",
+  plans: "Choose a plan",
+  checkout: "Review your plan",
+  pending: "Payment in progress",
+  failed: "Payment not completed",
+  receipt: "Payment confirmed",
+  home: "",
+};
+// Each stage marks its heading with this, so focus and screen readers follow the viewer.
+const stageHeading = { id: "matka-stage", tabIndex: -1 };
 type Device = { id: string; label: string; signedInAt: string; lastSeenAt?: string; streaming?: boolean; current?: boolean };
 type Session = {
   next: "home" | "plans";
@@ -239,7 +254,7 @@ function PosterWall() {
   );
 }
 
-function Button({ children, className = "", ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+function Button({ children, className = "", ...props }: React.ComponentProps<"button">) {
   return (
     <button className={`matkaButton ${className}`} {...props}>
       {children}
@@ -250,11 +265,12 @@ function Button({ children, className = "", ...props }: React.ButtonHTMLAttribut
 export default function ViewerApp({ isDevelopment }: { isDevelopment: boolean }) {
   const [generation, restart] = useState(0);
   const reset = useCallback(() => restart((value) => value + 1), []);
-  return <ViewerSession key={generation} isDevelopment={isDevelopment} reset={reset} />;
+  return <ViewerSession key={generation} again={generation > 0} isDevelopment={isDevelopment} reset={reset} />;
 }
 
 // A new session must not inherit a prior viewer's receipt, devices or declaration.
-function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset: () => void }) {
+type SessionProps = { again: boolean; isDevelopment: boolean; reset: () => void };
+function ViewerSession({ again, isDevelopment, reset }: SessionProps) {
   const [stage, setStage] = useState<Stage>("login");
   const [phone, setPhone] = useState("");
   const [challengeId, setChallengeId] = useState("");
@@ -276,6 +292,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
   const [trailer, setTrailer] = useState<FeaturedTrailer | null>(null);
   const [removeId, setRemoveId] = useState("");
   const [notice, setNotice] = useState("");
+  const [still, setStill] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const selected = useMemo(
     () => plans.find((plan) => planKey(plan) === selectedKey) ?? null,
@@ -414,6 +431,13 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
     };
   }, [stage, orderId, pollOrder]);
 
+  // The first stage is the page opening. The second is a restored session, or the code field,
+  // which takes focus itself. After that the viewer has moved on, and focus goes with them.
+  const stages = useRef(again ? 2 : 0);
+  useEffect(() => {
+    document.title = [stageTitles[stage], "Matka OTT"].filter(Boolean).join(" · ");
+    if (++stages.current > 2) document.getElementById(stageHeading.id)?.focus();
+  }, [stage]);
   useEffect(() => {
     if (stage === "otp") document.getElementById("otp")?.focus();
     if (stage === "login" && phone.length) document.getElementById("phone")?.focus();
@@ -608,9 +632,17 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
       setError(apiMessage(result.status, result.data));
       return;
     }
-    setDevices(result.data.devices ?? devices.filter((device) => device.id !== removeId));
-    setRemoveId("");
+    flushSync(() => {
+      setDevices(result.data.devices ?? devices.filter((device) => device.id !== removeId));
+      setRemoveId("");
+    });
+    document.getElementById("matka-devices-heading")?.focus();
     setNotice("Device removed. It can no longer watch on this account.");
+  }
+  function keepDevice() {
+    const kept = removeId;
+    flushSync(() => setRemoveId(""));
+    document.getElementById(`remove-${kept}`)?.focus();
   }
   async function logout() {
     const result = await requestJson("/api/v1/logout", { method: "POST" });
@@ -623,7 +655,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
   const viewerClass = isDevelopment ? "matkaViewer matkaDevelopment" : "matkaViewer";
   if (stage === "login" || stage === "otp" || stage === "replace")
     return (
-      <div className={`${viewerClass} matkaGate`}>
+      <div className={`${viewerClass} matkaGate ${still ? "isStill" : ""}`}>
         <div className="matkaBackdrop" aria-hidden="true">
           {isDevelopment && <PosterWall />}
         </div>
@@ -636,7 +668,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
           {stage === "login" && (
             <section className="matkaAuthCard">
               <p className="matkaKicker">Your night, your story</p>
-              <h2>
+              <h2 {...stageHeading}>
                 Stories worth
                 <br />
                 <em>staying up for.</em>
@@ -655,6 +687,8 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
                   <input
                     id="phone"
                     readOnly={busy}
+                    aria-invalid={Boolean(error)}
+                    aria-describedby={error ? "matka-error" : undefined}
                     inputMode="numeric"
                     autoComplete="tel-national"
                     maxLength={10}
@@ -685,7 +719,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
                 We’ll send a one-time code. No password needed.
               </p>
               {error && (
-                <p className="matkaError" role="alert">
+                <p className="matkaError" id="matka-error" role="alert">
                   {error}
                 </p>
               )}
@@ -708,7 +742,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
                 ← Change number
               </button>
               <p className="matkaKicker">Check your phone</p>
-              <h2>
+              <h2 {...stageHeading}>
                 Enter your
                 <br />
                 <em>six-digit code.</em>
@@ -723,6 +757,8 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
                   id="otp"
                   inputMode="numeric"
                   autoComplete="one-time-code"
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={error ? "matka-error" : undefined}
                   maxLength={6}
                   value={otp}
                   onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))}
@@ -754,13 +790,10 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
                   Edit number
                 </button>
               </div>
-              {notice && (
-                <p className="matkaSuccess" role="status">
-                  {notice}
-                </p>
-              )}
+              {/* Screen readers announce changes in a region they already know, so it is always here. */}
+              <div role="status">{notice && <p className="matkaSuccess">{notice}</p>}</div>
               {error && (
-                <p className="matkaError" role="alert">
+                <p className="matkaError" id="matka-error" role="alert">
                   {error}
                 </p>
               )}
@@ -769,7 +802,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
           {stage === "replace" && (
             <section className="matkaAuthCard matkaReplaceCard">
               <p className="matkaKicker">One more step</p>
-              <h2>
+              <h2 {...stageHeading}>
                 Make room for
                 <br />
                 <em>this device.</em>
@@ -830,7 +863,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
                 </Button>
               </div>
               {error && (
-                <p className="matkaError" role="alert">
+                <p className="matkaError" id="matka-error" role="alert">
                   {error}
                 </p>
               )}
@@ -840,6 +873,9 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
         <TagStrip row={1} reverse />
         <footer className="matkaFooter">
           <span>© Matka OTT</span>
+          <button type="button" className="matkaTextButton matkaMotion" onClick={() => setStill(!still)}>
+            {still ? "Play motion" : "Pause motion"}
+          </button>
           <span>Help · Privacy · Terms</span>
         </footer>
       </div>
@@ -855,15 +891,15 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
             <span className="matkaSecure">
               <Icon kind="lock" /> Secure checkout
             </span>
-            <button type="button" className="matkaAvatar" onClick={logout} aria-label="Sign out">
-              {phone.replace(/\D/g, "").slice(-2) || "M"}
+            <button type="button" className="matkaTextButton" onClick={logout}>
+              Sign out
             </button>
           </div>
         </header>
         <main className="matkaPlansMain">
           <div className="matkaSectionIntro">
             <p className="matkaKicker">{checkout ? "Review your plan" : "Choose your access"}</p>
-            <h2>{checkout ? "Ready when you are." : "Pick a plan. Press play."}</h2>
+            <h2 {...stageHeading}>{checkout ? "Ready when you are." : "Pick a plan. Press play."}</h2>
             <p>
               {checkout
                 ? "Your access starts as soon as the payment is confirmed."
@@ -897,6 +933,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
                   className={`matkaPlanCard ${planKey(plan) === selectedKey ? "isSelected" : ""} ${!plan.eligible ? "isDisabled" : ""}`}
                   key={plan.offerVersion}
                   disabled={!plan.eligible}
+                  aria-pressed={planKey(plan) === selectedKey}
                   onClick={() => setSelectedKey(planKey(plan))}
                 >
                   <span className="matkaPlanTop">
@@ -906,7 +943,10 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
                   <span className="matkaPlanPrice">
                     {money(plan.amountMinor, plan.currency)}
                     {plan.originalMinor && plan.originalMinor > plan.amountMinor && (
-                      <s>{money(plan.originalMinor, plan.currency)}</s>
+                      <s>
+                        <span className="matkaSpoken">usual price </span>
+                        {money(plan.originalMinor, plan.currency)}
+                      </s>
                     )}
                   </span>
                   <span className="matkaPlanMeta">
@@ -958,7 +998,10 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
                 <strong>
                   {money(quote?.amountMinor ?? selected.amountMinor, quote?.currency ?? selected.currency)}
                   {selected.originalMinor && selected.originalMinor > selected.amountMinor && (
-                    <s>{money(selected.originalMinor, selected.currency)}</s>
+                    <s>
+                      <span className="matkaSpoken">usual price </span>
+                      {money(selected.originalMinor, selected.currency)}
+                    </s>
                   )}
                 </strong>
               </div>
@@ -1053,7 +1096,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
         <main className="matkaStatusCard">
           <span className={`matkaStatusIcon ${failed ? "isFailed" : ""}`}>{failed ? "!" : "…"}</span>
           <p className="matkaKicker">{failed ? "Payment not completed" : "Payment in progress"}</p>
-          <h2>{failed ? "Your order needs another try." : "We’re confirming your payment."}</h2>
+          <h2 {...stageHeading}>{failed ? "Your order needs another try." : "We’re confirming your payment."}</h2>
           <p>
             {failed
               ? "Nothing was added to your account. You can try again now. If this payment is confirmed later, its days are added too."
@@ -1111,7 +1154,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
             <Icon kind="check" />
           </span>
           <p className="matkaKicker">Payment confirmed</p>
-          <h2>You’re all set.</h2>
+          <h2 {...stageHeading}>You’re all set.</h2>
           <p>Your Matka access is ready. Put your feet up and find your next story.</p>
           <div className="matkaReceipt">
             <span>
@@ -1157,7 +1200,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
       <section className="matkaAccessPanel">
         <div>
           <p className="matkaKicker">Your access</p>
-          <h3>Two devices, one account.</h3>
+          <h2>Two devices, one account.</h2>
           <p>
             {session?.paidThrough
               ? `Active through ${new Date(session.paidThrough).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.`
@@ -1167,7 +1210,10 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
         <button
           type="button"
           className="matkaGlass"
-          onClick={() => document.getElementById("matka-devices")?.scrollIntoView({ behavior: "smooth" })}
+          onClick={() => {
+            const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+            document.getElementById("matka-devices")?.scrollIntoView({ behavior: still ? "auto" : "smooth" });
+          }}
         >
           Manage access
         </button>
@@ -1176,7 +1222,9 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
         <div className="matkaShelfHeading">
           <div>
             <p className="matkaKicker">Signed-in devices</p>
-            <h3>Manage your devices</h3>
+            <h2 id="matka-devices-heading" tabIndex={-1}>
+              Manage your devices
+            </h2>
           </div>
           <span className="matkaDeviceCount">{devices.length}/2 devices</span>
         </div>
@@ -1206,15 +1254,20 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
                 <span className="matkaCurrentTag">Current</span>
               ) : removeId === device.id ? (
                 <span className="matkaConfirmButtons">
-                  <Button className="matkaDanger" onClick={removeDevice} disabled={busy}>
+                  <Button ref={focusOnMount} className="matkaDanger" onClick={removeDevice} disabled={busy}>
                     Remove
                   </Button>
-                  <button type="button" className="matkaCancelButton" onClick={() => setRemoveId("")}>
+                  <button type="button" className="matkaCancelButton" onClick={keepDevice}>
                     Cancel
                   </button>
                 </span>
               ) : (
-                <button type="button" className="matkaRemoveButton" onClick={() => setRemoveId(device.id)}>
+                <button
+                  type="button"
+                  id={`remove-${device.id}`}
+                  className="matkaRemoveButton"
+                  onClick={() => setRemoveId(device.id)}
+                >
                   Remove
                 </button>
               )}
@@ -1222,14 +1275,16 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
           ))}
         </div>
       </section>
-      {notice && (
-        <div className="matkaToast" role="status">
-          {notice}
-          <button type="button" onClick={() => setNotice("")} aria-label="Dismiss notice">
-            <Icon kind="close" />
-          </button>
-        </div>
-      )}
+      <div role="status">
+        {notice && (
+          <div className="matkaToast">
+            {notice}
+            <button type="button" onClick={() => setNotice("")} aria-label="Dismiss notice">
+              <Icon kind="close" />
+            </button>
+          </div>
+        )}
+      </div>
       <footer className="matkaHomeFooter">
         <span>© Matka OTT</span>
         <button type="button" onClick={logout}>
@@ -1239,7 +1294,7 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
     </>
   );
   return (
-    <main className={viewerClass}>
+    <main className={viewerClass} {...stageHeading}>
       {isDevelopment ? (
         <Discovery
           sections={home?.sections ?? []}

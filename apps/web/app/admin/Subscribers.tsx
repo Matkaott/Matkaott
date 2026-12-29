@@ -91,7 +91,9 @@ export default function Subscribers() {
               <th>Status</th>
               <th className="optional">Access until</th>
               <th className="optional">Renewal</th>
-              <th />
+              <th>
+                <span className="spoken">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>

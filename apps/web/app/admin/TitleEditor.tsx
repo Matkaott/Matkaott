@@ -6,7 +6,7 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from
 import LibraryUpload from "./LibraryUpload";
 import Publication from "./Publication";
 import { formats, type LibraryAsset, type LibraryTrailer, type Title } from "./title";
-import { india, PageHeader, Status } from "./ui/kit";
+import { india, PageHeader, Status, Tabs, tabPanel } from "./ui/kit";
 import { usePanel } from "./ui/Shell";
 import VideoUpload from "./VideoUpload";
 
@@ -584,25 +584,17 @@ export default function TitleEditor({ id }: { id: string }) {
       {error && <p role="alert">{error}</p>}
       <div className="editor">
         <div className="stack">
-          <div className="tabs" role="tablist">
-            {tabs.map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={key === active}
-                onClick={() => {
-                  setTab(key);
-                  history.replaceState(null, "", `#${key}`);
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <Tabs
+            tabs={tabs.map(([key, label]) => ({ key, label }))}
+            active={active}
+            onSelect={(key) => {
+              setTab(key);
+              history.replaceState(null, "", `#${key}`);
+            }}
+          />
           {/* Panels stay mounted so unsaved entries and uploads survive a tab change. */}
-          {tabs.map(([key, label, content]) => (
-            <div key={key} role="tabpanel" aria-label={label} hidden={key !== active}>
+          {tabs.map(([key, , content]) => (
+            <div key={key} {...tabPanel(key)} hidden={key !== active}>
               {content}
             </div>
           ))}

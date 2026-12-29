@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Discovery from "../Discovery";
 import { catalogue } from "../sample-catalogue";
 import { admin } from "./client";
-import { Icon, india, PageHeader, Status } from "./ui/kit";
+import { Icon, india, MoveButtons, PageHeader, Status } from "./ui/kit";
 import { usePanel } from "./ui/Shell";
 
 // India uses a fixed UTC+05:30 offset. datetime-local values have no zone.
@@ -48,7 +48,7 @@ function TitlePicker({
       </label>
       <ol className="list" aria-label="Titles in this row">
         {chosen.map((id, index) => (
-          <li key={id}>
+          <li key={id} tabIndex={-1}>
             <span>
               {index + 1}. {name(id)}
             </span>
@@ -57,7 +57,9 @@ function TitlePicker({
               className="quiet icon"
               aria-label={`Move ${name(id)} earlier`}
               disabled={!index}
-              onClick={() => {
+              onClick={({ currentTarget }) => {
+                // This button turns off at the top, so the title itself keeps the place.
+                if (index === 1) currentTarget.closest("li")?.focus();
                 const next = chosen.slice();
                 next.splice(index - 1, 0, ...next.splice(index, 1));
                 set(next);
@@ -69,7 +71,12 @@ function TitlePicker({
               type="button"
               className="quiet icon"
               aria-label={`Remove ${name(id)}`}
-              onClick={() => set(chosen.filter((item) => item !== id))}
+              onClick={({ currentTarget }) => {
+                const item = currentTarget.closest("li");
+                const neighbour = item?.nextElementSibling ?? item?.previousElementSibling;
+                (neighbour as HTMLElement | null)?.focus();
+                set(chosen.filter((other) => other !== id));
+              }}
             >
               <Icon name="close" />
             </button>
@@ -300,8 +307,10 @@ export default function Homepage() {
             const edit = (patch: Partial<Section>) =>
               replace(sections.map((item, index) => (index === i ? { ...s, ...patch } : item)));
             return (
-              // biome-ignore lint/a11y/noStaticElementInteractions: Move up and Move down do the same by keyboard.
+              // biome-ignore lint/a11y/useSemanticElements: A fieldset would add its own frame and legend.
               <div
+                role="group"
+                aria-label={`Row ${i + 1}: ${s.name || "Untitled row"}`}
                 className={dragged === i ? "section-row dragging" : "section-row"}
                 key={key}
                 draggable={grabbed === key}
@@ -337,24 +346,13 @@ export default function Homepage() {
                     </small>
                   </span>
                   {!s.visible && <Status value="Hidden" />}
-                  <button
-                    type="button"
-                    className="quiet icon"
-                    aria-label="Move up"
-                    disabled={!i}
-                    onClick={() => move(i, i - 1)}
-                  >
-                    <Icon name="up" />
-                  </button>
-                  <button
-                    type="button"
-                    className="quiet icon"
-                    aria-label="Move down"
-                    disabled={i === sections.length - 1}
-                    onClick={() => move(i, i + 1)}
-                  >
-                    <Icon name="down" />
-                  </button>
+                  <MoveButtons
+                    up="Move up"
+                    down="Move down"
+                    first={!i}
+                    last={i === sections.length - 1}
+                    onMove={(step) => move(i, i + step)}
+                  />
                   <button
                     type="button"
                     aria-expanded={open}
@@ -454,12 +452,15 @@ export default function Homepage() {
                       type="button"
                       className="danger push"
                       disabled={sections.length < 2}
-                      onClick={() =>
+                      onClick={({ currentTarget }) => {
+                        // The next row, or Add section after the last one.
+                        const next = currentTarget.closest(".section-row")?.nextElementSibling;
+                        (next?.querySelector<HTMLElement>("[aria-expanded]") ?? (next as HTMLElement | null))?.focus();
                         replace(
                           sections.filter((_, j) => i !== j),
                           keys.filter((_, j) => i !== j),
-                        )
-                      }
+                        );
+                      }}
                     >
                       Remove row
                     </button>

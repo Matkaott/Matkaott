@@ -31,6 +31,9 @@
     box-shadow 0.2s ease,
     transform 0.18s var(--ease-out);
 }
+.discovery :is(input, select) {
+  border-color: #ffffff5c;
+}
 .discovery button:active {
   transform: scale(0.97);
   transition-duration: 0.06s;
@@ -361,6 +364,10 @@ img.art {
   background: #1f1915;
   max-height: 90dvh;
 }
+/* It takes focus only when the control that had it is gone. */
+.detail:focus {
+  outline: none;
+}
 .detail[open] {
   animation: lift 0.32s var(--ease-out) backwards;
 }
@@ -471,6 +478,10 @@ img.art {
   .discovery[data-preview="false"] .header ~ :last-child {
     margin-bottom: 80px;
   }
+  /* Title details cover the bottom bar. Leaving room for it would push their top off the screen. */
+  .discovery[data-preview="false"] .header ~ dialog:last-child {
+    margin-bottom: auto;
+  }
   .feature {
     min-height: 470px;
     background-position: 82% top;
@@ -481,7 +492,7 @@ img.art {
     mask-image: none;
   }
   .feature:after {
-    background: linear-gradient(0deg, #181410 0%, #181410ee 35%, #18141020 90%);
+    background: linear-gradient(0deg, #181410 0%, #181410ee 45%, #181410c4 68%, #18141020 100%);
   }
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

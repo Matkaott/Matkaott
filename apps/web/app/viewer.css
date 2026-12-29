@@ -1,5 +1,7 @@
 /* biome-ignore-all lint/style/noDescendingSpecificity: component states intentionally follow the base tokens. */
-.viewerSsrTitle {
+/* Read by screen readers, not shown. */
+.viewerSsrTitle,
+.matkaSpoken {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -38,9 +40,14 @@ body:has(.matkaViewer){margin:0}
   cursor: pointer;
 }
 .matkaViewer button:focus-visible,
-.matkaViewer input:focus-visible {
+.matkaViewer input:focus-visible,
+.matkaDeviceChoice:has(input:focus-visible) {
   outline: 2px solid var(--gold);
   outline-offset: 3px;
+}
+/* These take focus to say where the viewer is. They are not controls, so they show no ring. */
+.matkaViewer [tabindex="-1"]:focus {
+  outline: none;
 }
 .matkaViewer svg {
   width: 18px;
@@ -176,6 +183,12 @@ body:has(.matkaViewer){margin:0}
 .matkaTags:hover .matkaTagTrack {
   animation-play-state: paused;
 }
+/* Pause motion stops everything here that would otherwise never end. */
+.matkaGate.isStill
+  :is(.matkaTagTrack, .matkaWallColumn, .matkaPrimary, .matkaInputGroup, .matkaOtpInput),
+.matkaGate.isStill .matkaPrimary::after {
+  animation-play-state: paused !important;
+}
 .matkaTagTrack li {
   display: inline-flex;
   align-items: center;
@@ -253,7 +266,7 @@ body:has(.matkaViewer){margin:0}
   display: flex;
   align-items: center;
   height: 55px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.36);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.07);
   transition:
@@ -290,6 +303,9 @@ body:has(.matkaViewer){margin:0}
   border-right: 1px solid rgba(255, 255, 255, 0.18);
   color: #e9d9c9;
   font-weight: 700;
+}
+.matkaInputGroup input {
+  height: 100%;
 }
 .matkaInputGroup input,
 .matkaOtpInput {
@@ -411,7 +427,9 @@ body:has(.matkaViewer){margin:0}
   text-align: center;
 }
 .matkaBack {
-  margin: -17px 0 25px;
+  min-height: 44px;
+  margin: -29px 0 13px;
+  padding: 0;
   border: 0;
   background: none;
   color: #c6b7a8;
@@ -419,7 +437,7 @@ body:has(.matkaViewer){margin:0}
 }
 .matkaOtpInput {
   height: 58px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.36);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.07);
   letter-spacing: 0.42em;
@@ -432,8 +450,9 @@ body:has(.matkaViewer){margin:0}
 .matkaOtpLinks {
   display: flex;
   justify-content: center;
+  align-items: center;
   gap: 9px;
-  margin-top: 18px;
+  margin-top: 6px;
   color: #a99a8e;
   font-size: 11px;
 }
@@ -441,6 +460,7 @@ body:has(.matkaViewer){margin:0}
 .matkaTextButton,
 .matkaRemoveButton,
 .matkaCancelButton {
+  min-height: 44px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -452,7 +472,7 @@ body:has(.matkaViewer){margin:0}
   color: var(--gold);
 }
 .matkaOtpLinks button:disabled {
-  color: #776c62;
+  color: #9a8d82;
   cursor: not-allowed;
 }
 .matkaDeviceChoices {
@@ -581,18 +601,6 @@ body:has(.matkaViewer){margin:0}
   height: 14px;
   color: var(--gold);
 }
-.matkaAvatar {
-  display: grid;
-  place-items: center;
-  width: 35px;
-  height: 35px;
-  border: 1px solid rgba(255, 192, 82, 0.45);
-  border-radius: 50%;
-  background: rgba(255, 192, 82, 0.13);
-  color: var(--gold);
-  font-size: 11px;
-  font-weight: 800;
-}
 .matkaPlansMain {
   width: min(1020px, calc(100% - 40px));
   margin: 0 auto;
@@ -605,6 +613,11 @@ body:has(.matkaViewer){margin:0}
 .matkaPlanCard,
 .matkaCheckoutCard {
   animation: matka-rise 0.5s var(--ease-out) backwards;
+}
+/* The bar at the bottom must not cover what the keyboard reaches. */
+.matkaPlanCard,
+.matkaAgeCheck input {
+  scroll-margin-bottom: 100px;
 }
 .matkaPlanCard:nth-child(2) {
   animation-delay: 60ms;
@@ -754,7 +767,7 @@ body:has(.matkaViewer){margin:0}
 .matkaPlanPrice s,
 .matkaCheckoutOffer strong s {
   margin-left: 8px;
-  color: #8e8177;
+  color: #a3958a;
   font-size: 13px;
   font-weight: 500;
   letter-spacing: 0;
@@ -767,6 +780,11 @@ body:has(.matkaViewer){margin:0}
   margin-top: 7px;
   color: #aa9c90;
   font-size: 11px;
+}
+/* Room for the selection circle in the corner. */
+.matkaPlanEstimate,
+.matkaUnavailable {
+  padding-right: 26px;
 }
 .matkaSavings {
   color: #c4dfae;
@@ -1134,8 +1152,8 @@ body:has(.matkaViewer){margin:0}
   gap: 15px;
 }
 .matkaShelfHeading h3,
-.matkaAccessPanel h3,
-.matkaDevicesPanel h3 {
+.matkaViewer .matkaAccessPanel h2,
+.matkaViewer .matkaDevicesPanel h2 {
   margin: 0;
   font-size: 23px;
   letter-spacing: -0.04em;
@@ -1291,13 +1309,13 @@ body:has(.matkaViewer){margin:0}
   display: flex;
   justify-content: space-between;
   padding: 40px clamp(20px, 6vw, 88px) 28px;
-  color: #82766d;
+  color: #a3958a;
   font-size: 10px;
 }
 .matkaHomeFooter button {
   border: 0;
   background: transparent;
-  color: #82766d;
+  color: #a3958a;
 }
 .matkaHomeFooter button:hover {
   color: var(--gold);
@@ -1518,6 +1536,9 @@ body:has(.matkaViewer){margin:0}
   .matkaStatusIcon:not(.isFailed):not(.isPaid)::after {
     animation: none;
     transition: none;
+  }
+  .matkaMotion {
+    display: none;
   }
   .matkaStatusIcon.isPaid path {
     animation: none;

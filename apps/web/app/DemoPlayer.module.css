@@ -39,6 +39,10 @@
   width: min(960px, 96vw);
   max-height: 96dvh;
 }
+/* It takes focus only when the control that had it is gone. */
+.player:focus {
+  outline: none;
+}
 .player::backdrop {
   background: #070504ed;
 }
@@ -118,6 +122,21 @@
 }
 .controls span {
   font-variant-numeric: tabular-nums;
+}
+/* A phone on its side: the picture gives way so the controls stay on screen. */
+@media (max-height: 500px) {
+  .player header {
+    margin-bottom: 4px;
+  }
+  .stage > p {
+    margin: 4px 0;
+  }
+  .controls {
+    margin-top: 8px;
+  }
+  .stage:not(:fullscreen) .screen video {
+    max-height: max(96px, calc(96dvh - 230px));
+  }
 }
 @media (max-width: 540px) {
   .player {
