@@ -7,7 +7,9 @@ with `otplib`. A successful challenge creates an opaque, HTTP-only
 `__Host-matka-staff` cookie. The database stores only its SHA-256 digest.
 Send email and password as JSON to `POST /api/v1/admin/login`, then send
 the returned challengeId and authenticator code to `POST /api/v1/admin/mfa`.
-Challenges expire after five minutes or five failed attempts. Each TOTP
+Challenges expire after five minutes or five failed attempts. Ten wrong passwords,
+or ten wrong codes across all of a person's challenges, refuse that person's sign-in
+until fewer than ten fall within the last 15 minutes. The reply does not say so. Each TOTP
 time step can be used once per staff member. The session expires after
 eight hours. `POST /api/v1/admin/logout` revokes it and clears the cookie.
 

@@ -8,6 +8,10 @@ import { apiError } from "../errors";
 
 const cookie = "__Host-matka-staff";
 const sessionSeconds = 8 * 3600;
+// Wrong passwords, and separately wrong codes, that one person may enter in a window. The
+// answer stays the same once they run out, so it does not reveal which accounts exist.
+const maxGuesses = 10;
+const windowStart = () => new Date(Date.now() - 15 * 60_000);
 const denied = () => apiError({ code: "FORBIDDEN" });
 const getDb = async () => (await import("@matka/database")).db;
 
@@ -28,6 +32,14 @@ export async function startStaffLogin(email: string, password: string) {
   const staff = await db.staffIdentity.findUnique({ where: { email } });
   const [, salt, hex] = /^scrypt\$16384\$8\$1\$([^$]+)\$([0-9a-f]{64})$/.exec(staff?.passwordDigest ?? "") ?? [];
   const candidate = await promisify(scrypt)(password, salt ?? "unknown-identity", 32) as Buffer;
+  // Only guesses made before the limit count, so guessing on does not lock the owner out for longer.
+  const guesses = staff && await db.staffAuditRecord.count({ where: {
+    actorStaffId: staff.id, action: "staff.login", reason: "Invalid credentials", createdAt: { gt: windowStart() },
+  } });
+  if (guesses && guesses >= maxGuesses) {
+    await audit(db, staff.id, "staff.login", "DENIED", "Too many attempts");
+    return denied();
+  }
   if (!staff || staff.disabledAt || !staff.mfaEnabled || !staff.mfaSecret || !hex ||
       !timingSafeEqual(candidate, Buffer.from(hex, "hex"))) {
     await audit(db, staff?.id ?? null, "staff.login", "DENIED", "Invalid credentials");
@@ -42,12 +54,23 @@ export async function startStaffLogin(email: string, password: string) {
 
 export async function completeStaffMfa(id: string, code: string) {
   const db = await getDb();
+  const owner = await db.staffMfaChallenge.findUnique({ where: { id }, select: { staffId: true } });
+  if (!owner) return denied();
   return db.$transaction(async tx => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 1))`;
+    // One lock per person, because their challenges share a limit.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${owner.staffId}, 1))`;
     const row = await tx.staffMfaChallenge.findUnique({ where: { id }, include: { staff: true } });
     if (!row || row.consumedAt || row.attempts >= 5 || row.expiresAt <= new Date() ||
       row.staff.disabledAt || !row.staff.mfaEnabled || !row.staff.mfaSecret ||
       row.authzVersion !== row.staff.authzVersion) return denied();
+    // A new challenge must not bring new guesses.
+    const { _sum: { attempts } } = await tx.staffMfaChallenge.aggregate({
+      where: { staffId: row.staffId, createdAt: { gt: windowStart() } }, _sum: { attempts: true },
+    });
+    if ((attempts ?? 0) >= maxGuesses) {
+      await audit(tx, row.staffId, "staff.mfa", "DENIED", "Too many attempts");
+      return denied();
+    }
     const result = await verify({ token: code, secret: row.staff.mfaSecret });
     if (!result.valid || !("timeStep" in result)) {
       await tx.staffMfaChallenge.update({ where: { id }, data: { attempts: { increment: 1 } } });

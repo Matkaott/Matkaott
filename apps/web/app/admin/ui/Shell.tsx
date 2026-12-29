@@ -127,7 +127,7 @@ function SignIn({ ready, onSignedIn }: { ready: boolean; onSignedIn: () => Promi
         return setError(
           response.status === 503
             ? "Sign-in unavailable. Please try again."
-            : "Check your credentials and try again.",
+            : "Check your details and try again. After several wrong tries, wait 15 minutes.",
         );
       if (response.status === 202) setChallenge((await response.json()).challengeId);
       else {

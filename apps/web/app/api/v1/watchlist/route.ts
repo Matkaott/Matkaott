@@ -4,6 +4,14 @@ import { apiError } from "../errors";
 import { paidThrough } from "../commerce";
 
 async function list(request: Request) {
+  try {
+    return await change(request);
+  } catch {
+    return apiError({ code: "UNAVAILABLE", retryAfterSeconds: 30 });
+  }
+}
+
+async function change(request: Request) {
   const profileId = await viewerAccount(request);
   if (!profileId) return apiError({ code: "FORBIDDEN" });
   const { db } = await import("@matka/database");

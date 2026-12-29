@@ -35,7 +35,8 @@ export async function POST(request: Request) {
   const input = saveHomeRequest.safeParse(await request.json().catch(() => null));
   if (!input.success) return apiError({ code: "INVALID_REQUEST" });
   const { saveHome } = await import("@matka/database");
-  const result = await saveHome(auth.db, auth.staffId, input.data);
+  const result = await saveHome(auth.db, auth.staffId, input.data).catch(() => null);
+  if (!result) return apiError({ code: "UNAVAILABLE", retryAfterSeconds: 30 });
   if (result.stale) return apiError({ code: "STALE_REVISION" });
   return Response.json(result.saved, { status: 201, headers: { "Cache-Control": "no-store" } });
 }

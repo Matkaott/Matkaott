@@ -4,7 +4,10 @@ import { auth, invalid, response, unavailable } from "../../_lib";
 import { editTitle } from "../../publication";
 
 const MAX_BYTES = 10 * 1024 * 1024;
-const imageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
+// A small file can unpack to an enormous picture.
+const MAX_PIXELS = 50_000_000;
+// The file's own format must match its label. sharp reports AVIF as "heif".
+const imageTypes = new Map([["image/jpeg", "jpeg"], ["image/png", "png"], ["image/webp", "webp"], ["image/avif", "heif"]]);
 const cropSpecs = [
   ["POSTER", 600, 900],
   ["LANDSCAPE", 1280, 720],
@@ -37,8 +40,9 @@ export async function POST(request: Request, context: { params: Promise<{ titleI
     }
     const original = Buffer.from(await file.arrayBuffer());
     const source = sharp(original, { failOn: "none" });
-    const metadata = await source.metadata();
-    if (!metadata.width || !metadata.height) return invalid();
+    const metadata = await source.metadata().catch(() => null);
+    if (!metadata?.width || !metadata.height || metadata.format !== imageTypes.get(file.type) ||
+        metadata.width * metadata.height > MAX_PIXELS) return invalid();
     const crops = await Promise.all(
       cropSpecs.map(async ([kind, width, height]) => ({
         kind,

@@ -47,7 +47,8 @@ const money = (minor: number, code = "INR") =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: code,
-    minimumFractionDigits: 0,
+    // Whole rupees stay short, but never ₹12.5 for ₹12.50.
+    minimumFractionDigits: minor % 100 ? 2 : 0,
     maximumFractionDigits: 2,
   }).format(minor / 100);
 const indiaDate = (value: string | null | undefined) =>
@@ -311,12 +312,19 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
   }, [session, reset]);
 
   const loadPlans = useCallback(async () => {
-    const result = await requestJson<{ items?: Plan[] } | ErrorPayload>("/api/v1/plans?limit=20&offset=0");
-    if (!result.ok) {
-      setError(apiMessage(result.status, result.data as ErrorPayload));
-      return [];
+    const items: Plan[] = [];
+    for (let offset: number | null = 0; offset !== null; ) {
+      type Page = { items?: Plan[]; page?: { nextOffset: number | null } };
+      const result: { ok: boolean; status: number; data: Page | ErrorPayload } =
+        await requestJson<Page | ErrorPayload>(`/api/v1/plans?limit=100&offset=${offset}`);
+      if (!result.ok) {
+        setError(apiMessage(result.status, result.data as ErrorPayload));
+        return null;
+      }
+      const data = result.data as Page;
+      items.push(...(data.items ?? []));
+      offset = data.page?.nextOffset ?? null;
     }
-    const items = (result.data as { items?: Plan[] }).items ?? [];
     setQuote(null);
     setPlans(items);
     setSelectedKey((current) =>
@@ -493,10 +501,18 @@ function ViewerSession({ isDevelopment, reset }: { isDevelopment: boolean; reset
     setBusy(true);
     setError("");
     const latest = await loadPlans();
-    const current = latest.find((plan) => plan.offerVersion === selected.offerVersion);
-    if (!current?.eligible) {
+    if (!latest) {
       setBusy(false);
-      setError("This offer is no longer available. Choose another plan.");
+      return;
+    }
+    const current = latest.find((plan) => planKey(plan) === planKey(selected));
+    if (!current?.eligible || current.offerVersion !== selected.offerVersion) {
+      setBusy(false);
+      setError(
+        current?.eligible
+          ? "This plan has changed. Check the new details, then continue."
+          : "This offer is no longer available. Choose another plan.",
+      );
       return;
     }
     setQuote(null);

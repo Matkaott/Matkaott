@@ -96,7 +96,7 @@ export const india = (value: string | Date) =>
   })} IST`;
 
 export const rupees = (minor: number) =>
-  `₹${(minor / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  `₹${(minor / 100).toLocaleString("en-IN", { minimumFractionDigits: minor % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 
 // A modal dialog that is open for as long as it is mounted.
 export function Modal({
