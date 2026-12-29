@@ -239,6 +239,11 @@ Set `MATKA_BUNNY_CDN_HOST` (the library's pull zone, such as `vz-….b-cdn.net`)
 `MATKA_BUNNY_LIBRARY_ID`. Switch on token authentication for that pull zone, or
 unsigned links will work too.
 
+In the Stream library itself, switch on embed view token authentication and switch
+off direct play. Otherwise Bunny's own embed and play pages hand out working signed
+links to anyone who knows the library and video IDs, without our sign-in or payment
+checks. Check both settings again for every new library.
+
 POST the current generation and token to `/api/v1/playback/stream` for the asset's
 adaptive stream. It repeats every playback check, then returns `url` and
 `expiresAt`. The link covers one video's folder, works only from India and ends
