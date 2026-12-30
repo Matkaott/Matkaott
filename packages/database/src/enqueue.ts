@@ -1,5 +1,8 @@
 import type { Prisma } from "./generated/client.js";
 
+// Attempts after which the worker stops claiming a job.
+export const maxJobAttempts = 5;
+
 export async function enqueue(
   tx: Prisma.TransactionClient,
   topic: string,

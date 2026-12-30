@@ -1,0 +1,191 @@
+enum TitleFormat {
+  SERIES
+  MOVIE
+  SHORT_FILM
+}
+
+enum TitleState {
+  DRAFT
+  REVIEW
+  READY
+  SCHEDULED
+  PUBLISHED
+  WITHDRAWN
+}
+
+enum AssetState {
+  PENDING
+  UPLOADING
+  PROCESSING
+  READY
+  FAILED
+  WITHDRAWN
+}
+
+enum ArtworkCropKind {
+  POSTER
+  LANDSCAPE
+  HERO_MOBILE
+  SQUARE
+}
+
+model Title {
+  id           String          @id @default(uuid()) @db.Uuid
+  name         String
+  format       TitleFormat
+  synopsis     String?
+  rating       String?
+  ratingAdvice String?
+  genres       String[]       @default([])
+  languages    String[]       @default([])
+  descriptors  String[]       @default([])
+  credits      Json?
+  indiaAvailable Boolean       @default(false)
+  artwork      Json?
+  state        TitleState      @default(DRAFT)
+  // Every staff edit or publication step increments this and appends a TitleRevision.
+  revision     Int             @default(1)
+  // Set only while the title is SCHEDULED.
+  publishAt    DateTime?       @db.Timestamptz(3)
+  createdAt    DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
+  seasons      Season[]
+  trailers     Trailer[]
+  assets       PlayableAsset[]
+  rights       TitleRight[]
+  watchlist    WatchlistEntry[]
+  dismissals   ContinueWatchingDismissal[]
+  artworks     Artwork[]
+  revisions    TitleRevision[]
+
+  @@index([state, createdAt])
+}
+
+model TitleRevision {
+  titleId   String         @db.Uuid
+  title     Title          @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  revision  Int
+  action    String
+  note      String?
+  staffId   String?        @db.Uuid
+  staff     StaffIdentity? @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@id([titleId, revision])
+}
+
+model Season {
+  id        String    @id @default(uuid()) @db.Uuid
+  titleId   String    @db.Uuid
+  title     Title     @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  number    Int
+  name      String?
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+  episodes  Episode[]
+
+  @@unique([titleId, number])
+}
+
+model Episode {
+  id        String          @id @default(uuid()) @db.Uuid
+  seasonId  String          @db.Uuid
+  season    Season          @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  number    Int
+  name      String?
+  synopsis  String?
+  createdAt DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
+  assets    PlayableAsset[]
+
+  @@unique([seasonId, number])
+}
+
+model PlayableAsset {
+  leases PlaybackLease[]
+  id                String     @id @default(uuid()) @db.Uuid
+  titleId           String?    @db.Uuid
+  title             Title?     @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  episodeId         String?    @db.Uuid
+  episode           Episode?   @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+  providerLibraryId String?
+  providerVideoId   String?
+  state             AssetState @default(PENDING)
+  captions          Json?
+  artwork           Json?
+  durationSeconds   Int?
+  // When the newest applied provider report happened, and when we last asked for one.
+  providerEventAt   DateTime?  @db.Timestamptz(3)
+  providerCheckedAt DateTime?  @db.Timestamptz(3)
+  // Identifies the file behind a ready video, so a replacement is noticed.
+  providerFileHash  String?
+  createdAt         DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime   @default(now()) @updatedAt @db.Timestamptz(3)
+  trailers          Trailer[]
+  progress          ViewingProgress[]
+
+  @@unique([providerLibraryId, providerVideoId])
+  @@unique([id, titleId])
+  @@index([titleId, state])
+  @@index([episodeId, state])
+}
+
+model Trailer {
+  id                 String        @id @default(uuid()) @db.Uuid
+  titleId            String        @db.Uuid
+  title              Title         @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  assetId            String        @unique @db.Uuid
+  asset              PlayableAsset @relation(fields: [assetId, titleId], references: [id, titleId], onDelete: Cascade)
+  approvedForPreview Boolean       @default(false)
+  createdAt          DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime      @default(now()) @updatedAt @db.Timestamptz(3)
+
+  @@index([titleId, approvedForPreview])
+}
+
+model TitleRight {
+  id        String    @id @default(uuid()) @db.Uuid
+  titleId   String    @db.Uuid
+  title     Title     @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  territory String
+  startsAt  DateTime  @db.Timestamptz(3)
+  endsAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@unique([titleId, territory, startsAt])
+  @@index([titleId, territory, startsAt, endsAt])
+}
+
+// Files stay in the database until artwork storage is configured. Once storedAt is set they are
+// in storage, under paths made from the artwork ID and kind, and the byte columns are null.
+model Artwork {
+  id           String         @id @default(uuid()) @db.Uuid
+  titleId      String         @db.Uuid
+  title        Title          @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  altText      String
+  original     Bytes?         @db.ByteA
+  storedAt     DateTime?      @db.Timestamptz(3)
+  originalMime String
+  width        Int
+  height       Int
+  createdAt    DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime       @default(now()) @updatedAt @db.Timestamptz(3)
+  crops        ArtworkCrop[]
+
+  @@index([titleId, createdAt])
+}
+
+model ArtworkCrop {
+  id        String          @id @default(uuid()) @db.Uuid
+  artworkId String          @db.Uuid
+  artwork   Artwork         @relation(fields: [artworkId], references: [id], onDelete: Cascade)
+  kind      ArtworkCropKind
+  altText   String
+  bytes     Bytes?          @db.ByteA
+  mime      String          @default("image/webp")
+  width     Int
+  height    Int
+  createdAt DateTime        @default(now()) @db.Timestamptz(3)
+
+  @@unique([artworkId, kind])
+}

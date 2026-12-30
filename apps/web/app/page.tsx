@@ -1,8 +1,14 @@
+import ViewerApp from "./ViewerClient";
+
+export const dynamic = "force-dynamic";
+
 export default function Viewer() {
+  const isDevelopment = process.env.MATKA_ENV === "development";
+
   return (
-    <main>
-      <h1>Matka OTT</h1>
-      <p>Streaming is coming soon.</p>
-    </main>
+    <>
+      <h1 className="viewerSsrTitle">Matka</h1>
+      <ViewerApp isDevelopment={isDevelopment} />
+    </>
   );
 }

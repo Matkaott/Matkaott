@@ -1,5 +1,5 @@
 {
   "extends": "@matka/typescript-config/base.json",
-  "compilerOptions": { "outDir": "dist" },
+  "compilerOptions": { "outDir": "dist", "rewriteRelativeImportExtensions": true },
   "include": ["src"]
 }

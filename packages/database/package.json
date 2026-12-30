@@ -2,16 +2,21 @@
   "name": "@matka/database",
   "private": true,
   "type": "module",
-  "exports": { "node": "./dist/index.js" },
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "node": "./dist/index.js" },
+    "./title": { "types": "./dist/title.d.ts", "node": "./dist/title.js" }
+  },
   "scripts": {
     "generate": "prisma generate",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "migrate": "prisma migrate deploy",
-    "test": "node --test connection.test.mjs",
-    "test:db": "node --test database.test.mjs"
+    "test": "node --test connection.test.mjs backup.test.mjs",
+    "test:db": "node --test database.test.mjs catalogue.test.mjs home.test.mjs",
+    "test:restore": "node --test restore.test.mjs"
   },
   "dependencies": {
+    "@matka/contracts": "workspace:*",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1"
   },

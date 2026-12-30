@@ -1,6 +1,6 @@
 generator client {
-  provider = "prisma-client"
-  output = "../src/generated"
+  provider            = "prisma-client"
+  output              = "../src/generated"
   importFileExtension = "js"
 }
 
@@ -9,8 +9,62 @@ datasource db {
 }
 
 model Account {
-  id        String   @id @default(uuid()) @db.Uuid
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  playbackLease PlaybackLease?
+  supportName String?
+  suspendedAt DateTime? @db.Timestamptz(3)
+  id            String           @id @default(uuid()) @db.Uuid
+  createdAt     DateTime         @default(now()) @db.Timestamptz(3)
+  phone         String?          @unique
+  profile       ViewerProfile?
+  sessions      DeviceSession[]
+  challenges    LoginChallenge[]
+  quotes        PriceQuote[]
+  declarations  AgeDeclaration[]
+  orders        Order[]
+  grants        AccessGrant[]
+  subscriptions Subscription[]
+}
+
+model ViewerProfile {
+  watchlist WatchlistEntry[]
+  dismissals ContinueWatchingDismissal[]
+  progress ViewingProgress[]
+  accountId             String  @id @db.Uuid
+  account               Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  personalizationPaused Boolean @default(false)
+}
+
+model LoginChallenge {
+  id                String    @id @default(uuid()) @db.Uuid
+  phone             String
+  accountId         String?   @db.Uuid
+  account           Account?  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  codeDigest        String
+  attempts          Int       @default(0)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  retryAt           DateTime  @db.Timestamptz(3)
+  expiresAt         DateTime  @db.Timestamptz(3)
+  consumedAt        DateTime? @db.Timestamptz(3)
+  replacementDigest String?   @unique
+  replacementIds    String[]  @default([]) @db.Uuid
+
+  @@index([phone, createdAt])
+  @@index([accountId])
+}
+
+model DeviceSession {
+  leases PlaybackLease[]
+  lastSeenAt  DateTime? @db.Timestamptz(3)
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @db.Uuid
+  account     Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  tokenDigest String    @unique
+  deviceLabel String
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt   DateTime  @db.Timestamptz(3)
+  revokedAt   DateTime? @db.Timestamptz(3)
+
+  @@index([accountId, revokedAt, expiresAt])
 }
 
 model Job {
@@ -23,4 +77,17 @@ model Job {
 
   @@id([topic, key])
   @@index([topic, completedAt, availableAt])
+}
+
+model PlaybackLease {
+  accountId   String        @id @db.Uuid
+  account     Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  sessionId   String        @db.Uuid
+  session     DeviceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  assetId     String        @db.Uuid
+  asset       PlayableAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  generation  String        @db.Uuid
+  tokenDigest String
+  heartbeatAt DateTime      @db.Timestamptz(3)
+  expiresAt   DateTime      @db.Timestamptz(3)
 }

@@ -1,6 +1,8 @@
-import { apiError } from "../../errors";
+import { bunnyLibrary } from "@matka/bunny";
+import { staffAction } from "../staff";
+import { authorizeUpload } from "./service";
 
-export function POST() {
-  // Deny all upload grants until server-side staff permissions are available.
-  return apiError({ code: "FORBIDDEN" });
+export function POST(request: Request) {
+  const library = bunnyLibrary();
+  return library ? authorizeUpload(request, library) : staffAction(request, "media.upload", "admin.upload.request", true);
 }

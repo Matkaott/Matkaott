@@ -26,6 +26,8 @@ Launch Matka OTT in India with a mobile-first subscription website and a staff p
 
 - [04 · Milestones, operating costs and launch checks](04-delivery-costs-launch.md)
 
+- [Backup and recovery](recovery.md)
+
 **Planning estimate.** Allow 16–24 weeks for the web release with two full-time engineers and shared design, QA and operational support. This estimate assumes timely provider access. The mobile release, content production and external approval delays are separate.
 
 **Review before launch.** Payment selection is deferred. The checkbox is a self-declaration and its legal adequacy remains open. Validate catalogue eligibility, content rights, watermark behaviour, age controls, pricing and the prepaid cap before taking live payments. See the launch checklist for owners and acceptance tests.

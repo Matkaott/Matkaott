@@ -13,6 +13,20 @@ test("viewer is public and staff access is closed", async (t) => {
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
+  const challenge = phone => fetch(`${base}/api/v1/otp/challenges`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone }),
+  });
+  await t.test("OTP rejects invalid input and refuses unconfigured delivery", async () => {
+    assert.equal((await challenge("bad")).status, 400);
+    assert.equal((await challenge("9876543210")).status, 503);
+    const verify = await fetch(`${base}/api/v1/otp/verify`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ challengeId: crypto.randomUUID(), code: "123456" }),
+    });
+    assert.equal(verify.status, 503);
+    assert.equal(verify.headers.get("set-cookie"), null);
+  });
+
   const viewer = await fetch(base);
   assert.equal(viewer.status, 200);
   assert.match(await viewer.text(), /Matka/);
