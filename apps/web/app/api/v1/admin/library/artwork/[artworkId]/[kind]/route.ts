@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { authorize } from "../../../../staff";
-import { invalid } from "../../../_lib";
+import { storedFile } from "../../../../../artwork/service";
+import { invalid, unavailable } from "../../../_lib";
 
 const kinds = new Set(["poster", "landscape", "hero_mobile", "square"]);
 
@@ -20,7 +21,8 @@ export async function GET(
     if (!artwork) return invalid();
     const crop = kind === "original" ? null : artwork.crops.find((item) => item.kind.toLowerCase() === kind);
     if (kind !== "original" && !crop) return invalid();
-    const bytes = crop?.bytes ?? artwork.original;
+    // Staff read through the server, because originals never get a public link.
+    const bytes = (crop ? crop.bytes : artwork.original) ?? (await storedFile(artworkId, kind));
     const mime = crop?.mime ?? artwork.originalMime;
     return new Response(bytes, {
       headers: {
@@ -32,6 +34,6 @@ export async function GET(
       },
     });
   } catch {
-    return invalid();
+    return unavailable();
   }
 }

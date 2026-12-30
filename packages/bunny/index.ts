@@ -99,3 +99,72 @@ export function signStream({ host, key }: { host: string; key: string }, videoId
   const path = encodeURIComponent(folder);
   return `https://${host}/bcdn_token=HS256-${token}&token_countries=IN&token_path=${path}&expires=${expires}${folder}playlist.m3u8`;
 }
+
+export type Store = { zone: string; key: string; url: string };
+
+// Private storage for artwork files. Null until configured, which keeps images in the database.
+export function bunnyStorage(): Store | null {
+  const { MATKA_BUNNY_STORAGE_ZONE: zone, MATKA_BUNNY_STORAGE_KEY: key } = process.env;
+  const host = process.env.MATKA_BUNNY_STORAGE_HOST || "storage.bunnycdn.com";
+  if (!zone || !/^[a-z0-9-]+$/i.test(zone) || !key || !/^([a-z]+\.)?storage\.bunnycdn\.com$/.test(host)) return null;
+  const local = process.env.MATKA_ENV === "development" && process.env.MATKA_TEST_BUNNY_STORAGE_URL;
+  return { zone, key, url: local || `https://${host}` };
+}
+
+function file({ zone, key, url }: Store, path: string, init: RequestInit = {}) {
+  return fetch(`${url}/${zone}${path}`, {
+    ...init,
+    headers: { AccessKey: key, ...init.headers },
+    signal: AbortSignal.timeout(10_000),
+  });
+}
+
+type Picture = { bytes: Uint8Array; mime: string };
+export type ArtworkFiles = { original: Picture; crops: (Picture & { kind: string })[] };
+
+// Files never change once stored: every upload is a new artwork with its own folder.
+export const artworkPath = (artworkId: string, kind: string) => `/artwork/${artworkId}/${kind.toLowerCase()}`;
+
+// Resolves once Bunny has confirmed every file against its checksum. Repeating it is safe.
+export async function storeArtwork(store: Store, artworkId: string, { original, crops }: ArtworkFiles) {
+  await Promise.all([{ ...original, kind: "original" }, ...crops].map(async ({ kind, bytes, mime }) => {
+    const result = await file(store, artworkPath(artworkId, kind), {
+      method: "PUT",
+      headers: {
+        "Content-Type": mime,
+        Checksum: createHash("sha256").update(bytes).digest("hex").toUpperCase(),
+      },
+      body: new Uint8Array(bytes),
+    });
+    if (result.status !== 201) throw new Error(`Bunny refused a file (${result.status})`);
+  }));
+}
+
+export async function readArtwork(store: Store, artworkId: string, kind: string) {
+  const result = await file(store, artworkPath(artworkId, kind));
+  if (!result.ok) throw new Error(`Bunny refused to return a file (${result.status})`);
+  return new Uint8Array(await result.arrayBuffer());
+}
+
+export async function removeArtwork(store: Store, artworkId: string, kinds: readonly string[]) {
+  await Promise.all(["original", ...kinds].map(async (kind) => {
+    const result = await file(store, artworkPath(artworkId, kind), { method: "DELETE" });
+    if (!result.ok && result.status !== 404) throw new Error(`Bunny refused a deletion (${result.status})`);
+  }));
+}
+
+// Null until configured. The host is a pull zone in front of the storage zone. It must have
+// token authentication switched on, because the zone also holds originals.
+export function bunnyImages() {
+  const { MATKA_BUNNY_IMAGE_HOST: host, MATKA_BUNNY_IMAGE_KEY: key } = process.env;
+  return host && /^[a-z0-9.-]+$/i.test(host) && key ? { host, key } : null;
+}
+
+// A link to one crop. Links issued in the same half hour are identical, so browsers can reuse
+// a downloaded image. Each works for between 30 minutes and an hour.
+export function signCrop({ host, key }: { host: string; key: string }, artworkId: string, kind: string, now = new Date()) {
+  const path = artworkPath(artworkId, kind);
+  const expires = (Math.floor(now.getTime() / 1_800_000) + 2) * 1800;
+  const token = createHmac("sha256", key).update(`${path}${expires}`).digest("base64url");
+  return `https://${host}${path}?token=HS256-${token}&expires=${expires}`;
+}

@@ -6,6 +6,7 @@ if (process.env.DATABASE_URL) {
   const { runHomePublication } = await import("./home.ts");
   const { runTitlePublication, runTitleReconciliation } = await import("./title.ts");
   const { runVideoReconciliation } = await import("./video.ts");
+  const { runArtworkMove } = await import("./artwork.ts");
   const { setTimeout: delay } = await import("node:timers/promises");
   const queues = [
     ["home.publish", runHomePublication],
@@ -32,6 +33,11 @@ if (process.env.DATABASE_URL) {
       await runVideoReconciliation();
     } catch {
       console.error(JSON.stringify({ event: "video.reconcile.unavailable" }));
+    }
+    try {
+      await runArtworkMove();
+    } catch {
+      console.error(JSON.stringify({ event: "artwork.move.unavailable" }));
     }
     await delay(5000);
   }

@@ -6,7 +6,7 @@
     "dev": "node --watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "test:db": "node --test jobs.test.mjs",
+    "test:db": "node --test jobs.test.mjs artwork.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": { "@matka/bunny": "workspace:*", "@matka/contracts": "workspace:*", "@matka/database": "workspace:*" },

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { bunnyStorage, removeArtwork, storeArtwork } from "@matka/bunny";
 import sharp from "sharp";
 import { z } from "zod";
 import { auth, invalid, response, unavailable } from "../../_lib";
@@ -48,6 +50,7 @@ export async function POST(request: Request, context: { params: Promise<{ titleI
         kind,
         width,
         height,
+        mime: "image/webp",
         bytes: await sharp(original, { failOn: "none" })
           .rotate()
           .resize(width, height, {
@@ -59,27 +62,38 @@ export async function POST(request: Request, context: { params: Promise<{ titleI
       })),
     );
     const { width, height } = metadata;
+    const id = randomUUID();
+    const store = bunnyStorage();
+    // Files go first, so a saved artwork always has them.
+    if (store) await storeArtwork(store, id, { original: { bytes: original, mime: file.type }, crops });
     const artwork = await editTitle(permission, titleId, "artwork.create", (tx) =>
       tx.artwork.create({
         data: {
+          id,
           titleId,
           altText: altText.data,
-          original,
+          original: store ? null : original,
+          storedAt: store ? new Date() : null,
           originalMime: file.type,
           width,
           height,
           crops: {
             create: crops.map((crop) => ({
               ...crop,
+              bytes: store ? null : crop.bytes,
               altText: altText.data,
-              mime: "image/webp",
             })),
           },
         },
-        include: { crops: true },
+        include: { crops: { omit: { bytes: true } } },
+        omit: { original: true },
       }),
     );
-    if (artwork instanceof Response) return artwork;
+    if (artwork instanceof Response) {
+      // Only a clear refusal removes the files. After an error the artwork may have been saved.
+      if (store) await removeArtwork(store, id, crops.map(({ kind }) => kind)).catch(() => {});
+      return artwork;
+    }
     return response(
       {
         id: artwork.id,

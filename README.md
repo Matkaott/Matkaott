@@ -271,6 +271,38 @@ The same kind of clip has also been played from a real Bunny library by hand, pa
 of its first link. A cleared title is still to be tried
 ([issue 13](https://github.com/Matkaott/Matkaott/issues/13)).
 
+### Artwork storage
+
+Artwork files stay in PostgreSQL until a Bunny storage zone is set, so local work needs
+no account. Use a separate zone for each environment.
+
+| Variable | Value |
+| --- | --- |
+| `MATKA_BUNNY_STORAGE_ZONE` | Storage zone name |
+| `MATKA_BUNNY_STORAGE_KEY` | The zone's password, not the account API key |
+| `MATKA_BUNNY_STORAGE_HOST` | The zone's hostname, such as `sg.storage.bunnycdn.com`. Defaults to `storage.bunnycdn.com` |
+| `MATKA_BUNNY_IMAGE_HOST` | Hostname of a pull zone in front of the storage zone |
+| `MATKA_BUNNY_IMAGE_KEY` | That pull zone's token authentication key |
+
+Give the web app and the worker the storage values. Only the web app needs the image values.
+**Switch on token authentication for the pull zone before connecting it.** The zone also holds
+originals, which unsigned links would expose.
+
+With storage set, an upload sends the original and its four crops to
+`/artwork/{artworkId}/{kind}` and is saved only once Bunny has confirmed each file's checksum. The
+worker moves older artwork across, one every five seconds, and empties its database copy only after
+the same confirmation. After a failure it waits five minutes. There is no way back to the database, so
+keep the storage values set from then on.
+
+Viewers ask for the same `/api/v1/artwork` address as before. After the usual checks it redirects
+to a signed link for that crop, which works for 30 to 60 minutes. A link already issued lasts until then,
+even if the title is withdrawn. Without the image values the server passes crops on itself. Staff always
+read through the server, originals included. An upload that fails part way can leave unused files in the zone.
+
+`apps/web/artwork-storage.test.mjs` and `apps/worker/artwork.test.mjs` use a local stand-in for the
+[storage API](https://bunny.net/docs/storage/http) in `fake-storage.mjs`. A real zone is still to be tried
+([issue 53](https://github.com/Matkaott/Matkaott/issues/53)).
+
 ### Release check
 
 `apps/web/release.test.mjs` (in `test:db`) walks a series, a film, a short film and their trailers through a scheduled release, a scheduled homepage, a rollback and a withdrawal, checking every place a viewer could meet them. `apps/web/home-journey.test.mjs` (in `test:browser`) draws all eight homepage layouts at 320, 390, 768 and 1366 pixels. A release announced as coming soon shows its artwork before it can be watched.
@@ -435,7 +467,7 @@ In development, open Home after simulated payment. The sample catalogue uses the
 
 `GET /api/v1/home` fills catalogue rows with title IDs in `items`, cut to the row's limit. New releases are ordered by first publication, and Recently added episodes lists series by their newest watchable episode. By genre and By cast match one whole name, ignoring case; an empty filter lists every title. Coming soon lists scheduled releases and published titles whose India rights start later, returned separately in `upcoming` so they appear nowhere else. Hidden, out-of-date and empty rows are left out of the response. My list and Continue watching rows are sent without items, and each viewer's device fills them from their own account. Trending now, Top 10 and Because you watched rows have no catalogue source yet, so they are sent only in development, which fills them with samples. The staff preview resolves every row in the browser from samples and watchable titles, so its order can differ from the live rows and Coming soon is empty there.
 
-Title cards carry `artwork` (ID and description) from the latest upload, or null. Signed-in viewers load a crop from `GET /api/v1/artwork/{artworkId}/{kind}`, where kind is `poster`, `landscape`, `hero_mobile` or `square`. It serves only titles they may watch now or that a live Coming soon row announces. Images are not cached and come from the database until CDN delivery is set up.
+Title cards carry `artwork` (ID and description) from the latest upload, or null. Signed-in viewers load a crop from `GET /api/v1/artwork/{artworkId}/{kind}`, where kind is `poster`, `landscape`, `hero_mobile` or `square`. It serves only titles they may watch now or that a live Coming soon row announces. Images come from the database, uncached, until [artwork storage](#artwork-storage) is set up.
 
 In the staff Homepage editor, choose Preview draft to test unsaved rows at a local time, phone width or with a returning sample viewer. Manual rows pick watchable titles from a list, in poster order; development also offers sample titles 1–12. Rankings and viewer activity are examples. With `homepage.publish`, choose **Publish saved revision** after saving. Refresh the development subscriber homepage to see the published rows. A concurrent save or publication invalidates the old revision. For a scheduled release, set **Planned release** in India time (IST, UTC+05:30), save, then choose **Schedule saved revision**. Saving a new revision or restoring a prior one supersedes that schedule. To roll back, choose **Restore revision** in the history, review the unscheduled draft and publish it. Only previously published revisions can be restored. History shows the editor and revision note. Preview time checks rights windows and section dates in IST against the current catalogue state.
 

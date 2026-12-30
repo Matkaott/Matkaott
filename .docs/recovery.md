@@ -127,6 +127,8 @@ four hours. The restore itself fits easily at this size. The rest is open:
   outside the host's account.
 - **Schedule, storage and alerts.** Nothing runs backups automatically yet, and nobody is told when
   one fails.
+- **Artwork files.** Once [artwork storage](../README.md#artwork-storage) is on, posters are no longer in
+  these backups. The storage zone needs its own copy, such as Bunny's replication or a second zone.
 - **Key holders.** Name who holds the key and where its second copy is.
 - **How long to keep backups.** They hold phone numbers and payments, so this belongs with the
   privacy decisions in #18.

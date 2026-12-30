@@ -156,15 +156,15 @@ model TitleRight {
   @@index([titleId, territory, startsAt, endsAt])
 }
 
-// Artwork is intentionally stored in the database for local development. Production
-// publishing can replace these bytes with object-storage keys without changing the
-// title metadata contract.
+// Files stay in the database until artwork storage is configured. Once storedAt is set they are
+// in storage, under paths made from the artwork ID and kind, and the byte columns are null.
 model Artwork {
   id           String         @id @default(uuid()) @db.Uuid
   titleId      String         @db.Uuid
   title        Title          @relation(fields: [titleId], references: [id], onDelete: Cascade)
   altText      String
-  original     Bytes         @db.ByteA
+  original     Bytes?         @db.ByteA
+  storedAt     DateTime?      @db.Timestamptz(3)
   originalMime String
   width        Int
   height       Int
@@ -181,7 +181,7 @@ model ArtworkCrop {
   artwork   Artwork         @relation(fields: [artworkId], references: [id], onDelete: Cascade)
   kind      ArtworkCropKind
   altText   String
-  bytes     Bytes           @db.ByteA
+  bytes     Bytes?          @db.ByteA
   mime      String          @default("image/webp")
   width     Int
   height    Int
