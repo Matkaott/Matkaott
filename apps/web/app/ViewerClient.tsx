@@ -76,6 +76,18 @@ const indiaDate = (value: string | null | undefined) =>
       }).format(new Date(value))
     : "—";
 const planKey = (plan: Plan) => `${plan.planId ?? plan.offerVersion}:${plan.billingMethod ?? "PREPAID"}`;
+type BillingMethod = NonNullable<Plan["billingMethod"]>;
+const billingMethods: [BillingMethod, string][] = [
+  ["PREPAID", "Prepaid"],
+  ["RECURRING", "Auto-renew"],
+];
+const methodOf = (plan: Plan): BillingMethod => plan.billingMethod ?? "PREPAID";
+const defaultPlan = (plans: Plan[]) =>
+  plans.find((plan) => plan.eligible && plan.hot) ?? plans.find((plan) => plan.eligible);
+const renewalTerms = (plan: Plan) =>
+  plan.billingMethod === "RECURRING"
+    ? `Renews at ${money(plan.amountMinor, plan.currency)}${plan.durationDays ? ` every ${plan.durationDays} days` : ""}.`
+    : "One payment. No automatic renewal.";
 
 type IconKind =
   | "play"
@@ -282,7 +294,8 @@ function ViewerSession({ again, isDevelopment, reset }: SessionProps) {
   const [session, setSession] = useState<Session | null>(null);
   const [replaceDevices, setReplaceDevices] = useState<Device[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
-  const [selectedKey, setSelectedKey] = useState("");
+  // The billing method stays chosen even when none of its plans can be bought.
+  const [choice, setChoice] = useState<{ key: string; method?: BillingMethod }>({ key: "" });
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [quote, setQuote] = useState<{ quoteId: string; amountMinor: number; currency: string } | null>(null);
   const [order, setOrder] = useState<Order | null>(null);
@@ -295,9 +308,12 @@ function ViewerSession({ again, isDevelopment, reset }: SessionProps) {
   const [still, setStill] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const selected = useMemo(
-    () => plans.find((plan) => planKey(plan) === selectedKey) ?? null,
-    [plans, selectedKey],
+    () => plans.find((plan) => planKey(plan) === choice.key) ?? null,
+    [plans, choice.key],
   );
+  const method = choice.method ?? (plans[0] && methodOf(plans[0]));
+  const offered = billingMethods.filter(([value]) => plans.some((plan) => methodOf(plan) === value));
+  const shownPlans = plans.filter((plan) => methodOf(plan) === method);
 
   const loadSession = useCallback(async () => {
     const result = await requestJson<Session | ErrorPayload>("/api/v1/session");
@@ -344,19 +360,13 @@ function ViewerSession({ again, isDevelopment, reset }: SessionProps) {
     }
     setQuote(null);
     setPlans(items);
-    setSelectedKey((current) =>
-      items.some((item) => planKey(item) === current && item.eligible)
-        ? current
-        : planKey(
-            items.find((item) => item.eligible && item.hot) ??
-              items.find((item) => item.eligible) ?? {
-                offerVersion: "",
-                amountMinor: 0,
-                currency: "INR",
-                eligible: false,
-              },
-          ),
-    );
+    setChoice((current) => {
+      if (items.some((item) => planKey(item) === current.key && item.eligible)) return current;
+      const sameMethod = items.filter((item) => methodOf(item) === current.method);
+      const next = defaultPlan(sameMethod.length ? sameMethod : items);
+      if (next) return { key: planKey(next), method: methodOf(next) };
+      return { key: "", method: sameMethod.length ? current.method : undefined };
+    });
     return items;
   }, []);
 
@@ -881,6 +891,14 @@ function ViewerSession({ again, isDevelopment, reset }: SessionProps) {
       </div>
     );
 
+  // Keep the same plan when the viewer changes how to pay, if it can be bought that way.
+  function chooseMethod(next: BillingMethod) {
+    const inMethod = plans.filter((plan) => methodOf(plan) === next);
+    const same = inMethod.find((plan) => plan.eligible && plan.planId === selected?.planId);
+    const plan = same ?? defaultPlan(inMethod);
+    setChoice({ key: plan ? planKey(plan) : "", method: next });
+  }
+
   if (stage === "plans" || stage === "checkout") {
     const checkout = stage === "checkout";
     return (
@@ -916,6 +934,17 @@ function ViewerSession({ again, isDevelopment, reset }: SessionProps) {
               <Trailer key={trailer.titleId} titleId={trailer.titleId} />
             </section>
           )}
+          {!checkout && offered.length > 1 && (
+            <fieldset className="matkaBilling">
+              <legend className="matkaSpoken">Billing</legend>
+              {offered.map(([value, label]) => (
+                <button type="button" key={value} aria-pressed={method === value} onClick={() => chooseMethod(value)}>
+                  {label}
+                </button>
+              ))}
+            </fieldset>
+          )}
+          {!checkout && selected && <p className="matkaRenewal">{renewalTerms(selected)}</p>}
           {!checkout && (
             <div className="matkaPlanGrid">
               {plans.length === 0 && (
@@ -927,18 +956,18 @@ function ViewerSession({ again, isDevelopment, reset }: SessionProps) {
                   </Button>
                 </div>
               )}
-              {plans.map((plan) => (
+              {shownPlans.map((plan) => (
                 <button
                   type="button"
-                  className={`matkaPlanCard ${planKey(plan) === selectedKey ? "isSelected" : ""} ${!plan.eligible ? "isDisabled" : ""}`}
+                  className={`matkaPlanCard ${planKey(plan) === choice.key ? "isSelected" : ""} ${!plan.eligible ? "isDisabled" : ""}`}
                   key={plan.offerVersion}
                   disabled={!plan.eligible}
-                  aria-pressed={planKey(plan) === selectedKey}
-                  onClick={() => setSelectedKey(planKey(plan))}
+                  aria-pressed={planKey(plan) === choice.key}
+                  onClick={() => setChoice({ key: planKey(plan), method: methodOf(plan) })}
                 >
                   <span className="matkaPlanTop">
                     <span className="matkaPlanName">{plan.name ?? "Matka access"}</span>
-                    {plan.hot && <span className="matkaHot">Most loved</span>}
+                    {plan.hot && <span className="matkaHot">Hot Plan</span>}
                   </span>
                   <span className="matkaPlanPrice">
                     {money(plan.amountMinor, plan.currency)}
@@ -977,7 +1006,7 @@ function ViewerSession({ again, isDevelopment, reset }: SessionProps) {
                     </span>
                   )}
                   <span className="matkaRadio" aria-hidden="true">
-                    {planKey(plan) === selectedKey && <Icon kind="check" />}
+                    {planKey(plan) === choice.key && <Icon kind="check" />}
                   </span>
                 </button>
               ))}
@@ -1016,7 +1045,7 @@ function ViewerSession({ again, isDevelopment, reset }: SessionProps) {
                   Estimated access through {indiaDate(selected.estimatedPaidThrough)}
                   {selected.billingMethod === "RECURRING" && selected.nextChargeAt
                     ? ` · ${chargeLabel} ${indiaDate(selected.nextChargeAt)}`
-                    : " · No automatic renewal"}
+                    : ""}
                 </p>
               )}
               <label className="matkaAgeCheck">
@@ -1027,6 +1056,7 @@ function ViewerSession({ again, isDevelopment, reset }: SessionProps) {
                 />
                 <span>I confirm that I am 18 years old or older.</span>
               </label>
+              <p className="matkaRenewal">{renewalTerms(selected)}</p>
               <p className="matkaTermsCopy">
                 By continuing, you accept the published offer terms.
                 {isDevelopment && " This payment is simulated. No real charge will be made."}
@@ -1062,6 +1092,7 @@ function ViewerSession({ again, isDevelopment, reset }: SessionProps) {
               {selected
                 ? money(quote?.amountMinor ?? selected.amountMinor, quote?.currency ?? selected.currency)
                 : "—"}
+              {selected?.durationDays ? <span className="matkaStickyDays"> / {selected.durationDays} days</span> : null}
             </strong>
           </div>
           <Button

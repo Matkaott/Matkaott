@@ -52,8 +52,9 @@ test("plan changes reach a viewer who is choosing or paying", { timeout: 120000 
     await page.goto(base);
     await page.getByText("Pick a plan. Press play.").waitFor();
     const card = (plan, mode) => page.getByRole("button", { name: new RegExp(`${plan.name}.*${mode}`) });
+    const billing = (mode) => page.getByRole("group", { name: "Billing" }).getByRole("button", { name: mode });
     return {
-      page, context, card,
+      page, context, card, billing,
       bar: page.locator(".matkaStickyBar"),
       selected: page.locator(".matkaPlanCard.isSelected"),
       refresh: () => page.evaluate(() => window.dispatchEvent(new Event("focus"))),
@@ -63,10 +64,17 @@ test("plan changes reach a viewer who is choosing or paying", { timeout: 120000 
   }
 
   await t.test("cards and total refresh, and the choice survives reordering and a moved badge", async () => {
-    const { card, bar, selected, refresh, context, page } = await viewer();
+    const { card, billing, bar, selected, refresh, context, page } = await viewer();
     await selected.getByText(gold.name).waitFor();
+    assert.equal(await card(gold, "Auto-renew").count(), 0);
+    await page.getByText("One payment. No automatic renewal.").waitFor();
+    // Changing how to pay keeps the same plan.
+    await billing("Auto-renew").click();
+    await selected.getByText(gold.name).waitFor();
+    await page.getByText("Renews at ₹200 every 30 days.").waitFor();
+    assert.equal(await card(gold, "Prepaid").count(), 0);
     await card(silver, "Auto-renew").click();
-    await bar.getByText("₹100").waitFor();
+    await bar.getByText("₹100 / 30 days").waitFor();
     await edit(silver, { originalMinor: 9999, discountPercent: 12.5, hot: true });
     await staff("POST", { order: [silver.planId, gold.planId] });
     await refresh();
@@ -75,7 +83,13 @@ test("plan changes reach a viewer who is choosing or paying", { timeout: 120000 
     assert.match(await selected.innerText(), new RegExp(`${silver.name}[^]*Auto-renew`));
     assert.equal(await selected.count(), 1);
     assert.match(await page.locator(".matkaPlanCard").first().innerText(), new RegExp(silver.name));
-    assert.equal(await page.locator(".matkaHot").count(), 1);
+    // One offer carries the badge, so it shows under one billing method only.
+    const hot = page.locator(".matkaHot");
+    const counts = [await hot.count()];
+    await billing("Prepaid").click();
+    await selected.getByText("Prepaid").waitFor();
+    counts.push(await hot.count());
+    assert.deepEqual(counts.sort(), [0, 1]);
     await context.close();
   });
 
@@ -164,7 +178,9 @@ test("plan changes reach a viewer who is choosing or paying", { timeout: 120000 
     for (let i = 0; i < 12; i++) many.push(await create(`Pack ${i + 1} of 12`, 30000 + i * 100));
     const last = many.at(-1);
     await edit(last, { hot: true });
-    const { card, selected, context } = await viewer();
+    const { card, billing, selected, context } = await viewer();
+    await selected.getByText(last.name).waitFor();
+    await billing("Auto-renew").click();
     await card(last, "Auto-renew").waitFor();
     await selected.getByText(last.name).waitFor();
     await context.close();

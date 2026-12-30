@@ -83,6 +83,7 @@ test("subscriber journey survives refresh, failure and retry, then clears expire
   }
 
   async function checkout(mode = "Prepaid") {
+    await page.getByRole("group", { name: "Billing" }).getByRole("button", { name: mode }).click();
     const card = button(new RegExp(`${name}.*${mode}`, "i"));
     await card.click();
     const prices = await card.innerText();
@@ -306,6 +307,7 @@ test("subscriber journey survives refresh, failure and retry, then clears expire
     });
 
     async function rejectStaleOffer(mode, id, data) {
+      await pages[2].getByRole("group", { name: "Billing" }).getByRole("button", { name: mode }).click();
       await thirdButton(new RegExp(`${name}.*${mode}`, "i")).click();
       await thirdButton("Continue").click();
       await pages[2].getByText("Ready when you are.").waitFor();

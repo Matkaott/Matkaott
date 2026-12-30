@@ -695,6 +695,33 @@ body:has(.matkaViewer){margin:0}
   width: 15px;
   height: 15px;
 }
+.matkaBilling {
+  display: inline-flex;
+  gap: 4px;
+  margin: 28px 0 0;
+  padding: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 30px;
+}
+.matkaBilling button {
+  min-height: 40px;
+  padding: 8px 20px;
+  border: 0;
+  border-radius: 24px;
+  background: transparent;
+  color: #dfd1c4;
+  font-size: 13px;
+  font-weight: 800;
+}
+.matkaBilling button[aria-pressed="true"] {
+  background: var(--gold);
+  color: #221507;
+}
+.matkaRenewal {
+  margin: 12px 0 0;
+  color: #aa9c90;
+  font-size: 12px;
+}
 .matkaPlanGrid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -920,6 +947,11 @@ body:has(.matkaViewer){margin:0}
 .matkaStickyBar small,
 .matkaStickyBar strong {
   display: block;
+}
+.matkaStickyDays {
+  color: #a99b90;
+  font-size: 12px;
+  font-weight: 500;
 }
 .matkaStickyBar small {
   color: #a99b90;
