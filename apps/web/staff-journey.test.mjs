@@ -77,7 +77,7 @@ test("staff screens and viewer navigation", { timeout: 120000 }, async (t) => {
       await page.getByLabel("Plan name").fill(name);
       await page.getByLabel("List price (₹)").fill("99.99");
       await page.getByLabel("Discount (%)").fill("12.5");
-      await page.getByText("Selling price: ₹87.49").waitFor();
+      assert.equal(await page.getByLabel("Selling price (₹)").inputValue(), "87.49");
       await page.getByRole("checkbox", { name: "Auto-renew" }).check();
       await page.getByRole("checkbox", { name: "Hot Plan" }).check();
       if (name === second) await page.getByText(`move the Hot Plan badge from ${first}`).waitFor();
@@ -87,6 +87,19 @@ test("staff screens and viewer navigation", { timeout: 120000 }, async (t) => {
       assert.deepEqual(offers.map((o) => [o.billingMethod, o.amountMinor]), [["PREPAID", 8749], ["RECURRING", 8749]]);
     }
     assert.equal(await page.getByRole("table").getByText("Hot Plan", { exact: true }).count(), 1);
+
+    // An exact selling price is saved as typed, and opening the plan again does not shift it.
+    await row(first).getByRole("button", { name: "Edit" }).click();
+    await page.getByLabel("List price (₹)").fill("299");
+    await page.getByLabel("Selling price (₹)").fill("199");
+    assert.equal(await page.getByLabel("Discount (%)").inputValue(), "33.44");
+    await button("Save plan").click();
+    await row(first).getByText("₹199", { exact: false }).waitFor();
+    await row(first).getByRole("button", { name: "Edit" }).click();
+    assert.equal(await page.getByLabel("Selling price (₹)").inputValue(), "199");
+    await button("Save plan").click();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.deepEqual((await saved(first)).offers.map((o) => [o.amountMinor, o.discountBps]), [[19900, 3344], [19900, 3344]]);
 
     // Cancelling the editor changes nothing. Dates are entered in India time.
     await row(second).getByRole("button", { name: "Edit" }).click();

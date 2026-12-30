@@ -75,7 +75,8 @@ function pricing(input: PlanInput) {
   if (discountBps === undefined && requestedAmount !== undefined) {
     if (!Number.isSafeInteger(requestedAmount) || requestedAmount <= 0 || requestedAmount > originalMinor)
       throw new PlanError("Selling price must be positive and no greater than list price");
-    discountBps = Math.round(((originalMinor - requestedAmount) * 10000) / originalMinor);
+    // The database keeps discounts below 100%, which a very low price would round up to.
+    discountBps = Math.min(9999, Math.round(((originalMinor - requestedAmount) * 10000) / originalMinor));
     return { originalMinor, discountBps, amountMinor: requestedAmount };
   }
   discountBps ??= 0;

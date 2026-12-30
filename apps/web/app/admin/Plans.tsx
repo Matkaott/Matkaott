@@ -37,6 +37,9 @@ const indiaInput = (value?: string | null) =>
 const utc = (value: string) => new Date(`${value}+05:30`).toISOString();
 const amount = (list: number, discount: number) =>
   Math.floor((list * (10000 - Math.round(discount * 100)) + 5000) / 10000);
+// The server rounds the same way, and never stores a full 100%.
+const percentOff = (list: number, price: number) =>
+  Math.min(9999, Math.round(((list - price) * 10000) / list)) / 100;
 
 export default function Plans() {
   const { ask, notify: setMessage } = usePanel();
@@ -285,7 +288,11 @@ function Editor({
   const [error, onError] = useState("");
   const [name, setName] = useState(plan.name);
   const [list, setList] = useState(offer ? rupees(offer.originalMinor) : "");
-  const [discount, setDiscount] = useState(offer ? String(offer.discountBps / 100) : "0");
+  // Whichever of the two staff typed last stays put, and the other follows it. A saved offer
+  // opens with its price held, because its rounded discount may not give the same paise.
+  const [priced, setPriced] = useState<{ by: "discount" | "price"; text: string }>(
+    offer ? { by: "price", text: rupees(offer.amountMinor) } : { by: "discount", text: "0" },
+  );
   const [days, setDays] = useState(String(offer?.durationDays ?? 30));
   const [start, setStart] = useState(() =>
     offer?.publishedAt && Date.parse(offer.publishedAt) > Date.now() ? indiaInput(offer.publishedAt) : "",
@@ -297,7 +304,19 @@ function Editor({
   );
   const [recurring, setRecurring] = useState(plan.offers.some((item) => item.billingMethod === "RECURRING"));
   const listMinor = useMemo(() => minor(list), [list]);
-  const sell = Number.isFinite(listMinor) ? amount(listMinor, Number(discount) || 0) : NaN;
+  const sell =
+    priced.by === "price"
+      ? minor(priced.text)
+      : Number.isFinite(listMinor)
+        ? amount(listMinor, Number(priced.text) || 0)
+        : NaN;
+  const discount =
+    priced.by === "discount"
+      ? priced.text
+      : listMinor > 0 && sell > 0 && sell <= listMinor
+        ? String(percentOff(listMinor, sell))
+        : "";
+  const selling = priced.by === "price" ? priced.text : Number.isFinite(sell) ? rupees(sell) : "";
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     const methods = [prepaid && "PREPAID", recurring && "RECURRING"].filter(Boolean);
@@ -312,6 +331,7 @@ function Editor({
       Number(days) < 1
     )
       return onError("Enter a valid name, price, duration and billing method.");
+    if (sell > listMinor) return onError("The selling price cannot be more than the list price.");
     try {
       const response = await fetch("/api/v1/admin/plans", {
         method: "POST",
@@ -321,7 +341,7 @@ function Editor({
           version: plan.planId ? plan.version : undefined,
           name: name.trim(),
           originalMinor: listMinor,
-          discountPercent: Number(discount),
+          ...(priced.by === "price" ? { amountMinor: sell } : { discountPercent: Number(discount) }),
           durationDays: Number(days),
           billingMethods: methods,
           publishedAt: start ? utc(start) : undefined,
@@ -369,7 +389,16 @@ function Editor({
               max="99.99"
               step="0.01"
               value={discount}
-              onChange={(event) => setDiscount(event.target.value)}
+              onChange={(event) => setPriced({ by: "discount", text: event.target.value })}
+              required={priced.by === "discount"}
+            />
+          </label>
+          <label>
+            Selling price (₹)
+            <input
+              inputMode="decimal"
+              value={selling}
+              onChange={(event) => setPriced({ by: "price", text: event.target.value })}
               required
             />
           </label>
@@ -385,9 +414,6 @@ function Editor({
             />
           </label>
         </div>
-        <p className="note">
-          Selling price: <strong>{Number.isFinite(sell) ? `₹${rupees(sell)}` : "—"}</strong>
-        </p>
         <label>
           Starts (IST, blank for now)
           <input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />

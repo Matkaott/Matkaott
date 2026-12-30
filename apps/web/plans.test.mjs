@@ -126,4 +126,16 @@ test("plan edits append immutable versions and expose integer offer fields", asy
   const badges = (await viewer.json()).items.filter((item) => item.hot);
   assert.equal(badges.length, 1);
   assert.equal(badges[0].planId, hot[0].planId);
+
+  // An exact selling price is stored as sent, whatever the rounded discount would give.
+  for (const [originalMinor, amountMinor, discountBps] of [[29900, 19900, 3344], [199900, 129900, 3502], [1000000, 1, 9999]]) {
+    const exact = await request({
+      name: `Exact ${randomUUID()}`, originalMinor, amountMinor, durationDays: 30, billingMethods: ["PREPAID"],
+    });
+    assert.equal(exact.status, 201);
+    const stored = await fixtureDb.offer.findFirstOrThrow({ where: { planId: (await exact.json()).planId } });
+    assert.deepEqual([stored.amountMinor, stored.discountBps], [amountMinor, discountBps]);
+  }
+  const above = { name: `Above ${randomUUID()}`, originalMinor: 100, amountMinor: 101, durationDays: 30, billingMethods: ["PREPAID"] };
+  assert.equal((await request(above)).status, 400);
 });
