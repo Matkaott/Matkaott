@@ -57,8 +57,20 @@ model Title {
   dismissals   ContinueWatchingDismissal[]
   artworks     Artwork[]
   revisions    TitleRevision[]
+  embedding    TitleEmbedding?
 
   @@index([state, createdAt])
+}
+
+// What a language model makes of a title's text, for finding similar titles. The revision is
+// the title's when it was read. Vectors have 384 numbers and length one.
+model TitleEmbedding {
+  titleId   String   @id @db.Uuid
+  title     Title    @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  model     String
+  revision  Int
+  vector    Float[]  @db.Real
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
 }
 
 model TitleRevision {

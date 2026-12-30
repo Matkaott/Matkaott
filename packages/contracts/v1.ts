@@ -215,6 +215,8 @@ export const titlesQuery = pageQuery.extend({
 export type TitlesQuery = z.infer<typeof titlesQuery>;
 export const titlesResponse = z.strictObject({ items: z.array(titleCard), page: pageInfo });
 export type TitlesResponse = z.infer<typeof titlesResponse>;
+// Closest first. Empty when nothing is alike enough.
+export const similarResponse = z.strictObject({ items: z.array(titleCard) });
 // The server lists item IDs for rows it fills from the catalogue. Coming soon titles
 // cannot be watched yet, so they stay apart from the available titles.
 export const homeResponse = homeLayout.extend({

@@ -6,9 +6,19 @@
     "dev": "node --watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "test:db": "node --test jobs.test.mjs artwork.test.mjs",
+    "model": "node dist/model.js",
+    "test:model": "node --test model.test.mjs",
+    "test:db": "node --test jobs.test.mjs artwork.test.mjs embedding.test.mjs",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": { "@matka/bunny": "workspace:*", "@matka/contracts": "workspace:*", "@matka/database": "workspace:*" },
-  "devDependencies": { "@matka/typescript-config": "workspace:*" }
+  "dependencies": {
+    "@huggingface/tokenizers": "0.3.0",
+    "@matka/bunny": "workspace:*",
+    "@matka/contracts": "workspace:*",
+    "@matka/database": "workspace:*",
+    "onnxruntime-node": "1.31.1"
+  },
+  "devDependencies": {
+    "@matka/typescript-config": "workspace:*"
+  }
 }

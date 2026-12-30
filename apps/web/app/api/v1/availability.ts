@@ -105,6 +105,16 @@ export async function searchTitles(
   };
 }
 
+// Titles like this one that the viewer may watch now. Null when the title is not available.
+export async function similarTitles(db: Prisma.TransactionClient, id: string, time = new Date(), limit = 20) {
+  const available = await availableTitles(db, time);
+  const cards = new Map(available.map((card) => [card.id, card]));
+  if (!cards.has(id)) return null;
+  const { rankSimilar } = await import("@matka/database");
+  const ranked = await rankSimilar(db, id, [...cards.keys()], limit);
+  return ranked.flatMap((other) => cards.get(other) ?? []);
+}
+
 // Only the simulation can deliver video until signed streaming exists, so outside
 // development no trailer is offered or served.
 export const deliversTrailers = () => process.env.MATKA_ENV === "development";

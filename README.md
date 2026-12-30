@@ -303,6 +303,36 @@ read through the server, originals included. An upload that fails part way can l
 [storage API](https://bunny.net/docs/storage/http) in `fake-storage.mjs`. A real zone is still to be tried
 ([issue 53](https://github.com/Matkaott/Matkaott/issues/53)).
 
+### Similar titles
+
+`GET /api/v1/titles/{id}/similar` returns up to 20 titles like the given one, closest first, for
+signed-in viewers. It lists only titles they may watch now, and is empty when nothing is alike enough. No
+screen uses it yet. The "Because you watched" row also needs viewing history.
+
+The worker turns each released title's synopsis, name and genres into 384 numbers with a language model,
+and repeats it after every change. The model runs inside the worker, so no title text leaves it. Drafts
+are not read. It is off until the worker has the model files (135 MB). Download them once
+per machine or image build:
+
+```sh
+export MATKA_MODEL_DIR=/path/to/model
+pnpm --filter @matka/worker model
+```
+
+Then start the worker with the same `MATKA_MODEL_DIR`. Allow it about 600 MB of memory: it peaked at
+590 MB while loading the model and settled near 300 MB on a laptop. The model is
+[paraphrase-multilingual-MiniLM-L12-v2](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2)
+(Apache-2.0) in [a compressed build](https://huggingface.co/Xenova/paraphrase-multilingual-MiniLM-L12-v2).
+Files are pinned by revision and checksum. To change the model or its input text, change `embeddingModel` in
+`packages/database/src/similar.ts` too, and the worker redoes every title.
+
+With `MATKA_MODEL_DIR` set, `pnpm --filter @matka/worker test:model` checks the real model on 32
+invented English and Hindi titles. CI does not run it.
+
+A lookup compares every available title, which took about 40 ms for 500 titles and 400 ms for 5,000 on a
+laptop. Past a few thousand titles, add an index with [pgvector](https://github.com/pgvector/pgvector),
+which plain PostgreSQL 18 does not include.
+
 ### Release check
 
 `apps/web/release.test.mjs` (in `test:db`) walks a series, a film, a short film and their trailers through a scheduled release, a scheduled homepage, a rollback and a withdrawal, checking every place a viewer could meet them. `apps/web/home-journey.test.mjs` (in `test:browser`) draws all eight homepage layouts at 320, 390, 768 and 1366 pixels. A release announced as coming soon shows its artwork before it can be watched.

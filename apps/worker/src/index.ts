@@ -7,6 +7,7 @@ if (process.env.DATABASE_URL) {
   const { runTitlePublication, runTitleReconciliation } = await import("./title.ts");
   const { runVideoReconciliation } = await import("./video.ts");
   const { runArtworkMove } = await import("./artwork.ts");
+  const { runTitleEmbedding } = await import("./embedding.ts");
   const { setTimeout: delay } = await import("node:timers/promises");
   const queues = [
     ["home.publish", runHomePublication],
@@ -38,6 +39,11 @@ if (process.env.DATABASE_URL) {
       await runArtworkMove();
     } catch {
       console.error(JSON.stringify({ event: "artwork.move.unavailable" }));
+    }
+    try {
+      await runTitleEmbedding();
+    } catch {
+      console.error(JSON.stringify({ event: "title.embed.unavailable" }));
     }
     await delay(5000);
   }
